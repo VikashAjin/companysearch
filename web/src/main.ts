@@ -5,7 +5,14 @@ import {
   type CompanyDetailResponse,
   type SearchResponse,
 } from "./api";
-import { createCompanyRow, createCopyButton, el, formatCapital, formatDate } from "./render";
+import {
+  createCompanyRow,
+  createCopyButton,
+  createStatusIndicator,
+  el,
+  formatCapital,
+  formatDate,
+} from "./render";
 import { buildCompanyUrl, buildSearchUrl, parseRoute, type SearchState } from "./state";
 import "./styles.css";
 
@@ -507,16 +514,10 @@ function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): vo
   const { company, same_name_companies: others } = data;
   document.title = `${company.name} — Company search`;
 
-  const header = el("header", "detail-header");
+  const header = el("header", "detail-card detail-header");
   const titleRow = el("div", "detail-title-row");
   titleRow.appendChild(el("h1", "detail-title", company.name));
-  titleRow.appendChild(
-    el(
-      "span",
-      company.status === "Active" ? "status-label is-active" : "status-label",
-      company.status,
-    ),
-  );
+  titleRow.appendChild(createStatusIndicator(company.status));
   header.appendChild(titleRow);
 
   if (company.old_name) {
@@ -524,7 +525,7 @@ function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): vo
   }
   appRoot.appendChild(header);
 
-  const dl = el("dl", "detail-list");
+  const dl = el("dl", "detail-card detail-list");
 
   const addRow = (labelText: string, valueNode: HTMLElement) => {
     const row = el("div", "detail-row");

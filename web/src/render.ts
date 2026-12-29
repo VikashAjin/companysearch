@@ -1,6 +1,7 @@
 import type { CompanyRecord } from "./api";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function formatDate(iso: string): string {
   const parts = iso.split("-");
@@ -38,6 +39,63 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>,
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    node.setAttribute(k, v);
+  }
+  return node;
+}
+
+export function createStatusIndicator(status: string): HTMLElement {
+  const statusClass =
+    status === "Active"
+      ? "status-active"
+      : status === "Strike Off"
+        ? "status-strike"
+        : status === "Amalgamated"
+          ? "status-amalgamated"
+          : "status-liquidation";
+
+  const badge = el("span", `status-corner ${statusClass}`);
+  badge.title = status;
+  badge.setAttribute("aria-label", `Status: ${status}`);
+
+  const icon = svgEl("svg", {
+    viewBox: "0 0 16 16",
+    width: "14",
+    height: "14",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.6",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+    class: "status-icon",
+  });
+
+  if (status === "Active") {
+    icon.appendChild(svgEl("circle", { cx: "8", cy: "8", r: "6" }));
+    icon.appendChild(svgEl("path", { d: "M5.3 8.2l1.8 1.8 3.6-3.7" }));
+  } else if (status === "Strike Off") {
+    icon.appendChild(svgEl("circle", { cx: "8", cy: "8", r: "6" }));
+    icon.appendChild(svgEl("path", { d: "M5.2 8h5.6" }));
+  } else if (status === "Amalgamated") {
+    icon.appendChild(svgEl("circle", { cx: "5.8", cy: "8", r: "3.3" }));
+    icon.appendChild(svgEl("circle", { cx: "10.2", cy: "8", r: "3.3" }));
+  } else {
+    icon.appendChild(svgEl("circle", { cx: "8", cy: "8", r: "6" }));
+    icon.appendChild(svgEl("path", { d: "M8 4.8v3.6M8 11h.01" }));
+  }
+
+  badge.appendChild(icon);
+  badge.appendChild(el("span", "status-text", status));
+  return badge;
 }
 
 /**
@@ -138,7 +196,7 @@ export function createCompanyRow(
   onNavigate: (href: string) => void,
   options?: { isRelated?: boolean },
 ): HTMLElement {
-  const row = el("article", "result-row");
+  const card = el("article", "result-card");
 
   const top = el("div", "result-top");
   const titleLink = el("a", "result-name");
@@ -155,15 +213,9 @@ export function createCompanyRow(
     titleLink.textContent = company.name;
   }
 
-  const statusText = el(
-    "span",
-    company.status === "Active" ? "status-label is-active" : "status-label",
-    company.status,
-  );
-
   top.appendChild(titleLink);
-  top.appendChild(statusText);
-  row.appendChild(top);
+  top.appendChild(createStatusIndicator(company.status));
+  card.appendChild(top);
 
   if (company.old_name) {
     const former = el("p", "result-former");
@@ -173,7 +225,7 @@ export function createCompanyRow(
     } else {
       former.appendChild(document.createTextNode(company.old_name));
     }
-    row.appendChild(former);
+    card.appendChild(former);
   }
 
   const meta = el("div", "result-meta");
@@ -183,13 +235,10 @@ export function createCompanyRow(
   cinGroup.appendChild(createCopyButton(company.company_number, "Copy"));
   meta.appendChild(cinGroup);
 
-  meta.appendChild(el("span", "meta-sep", "·"));
   meta.appendChild(el("span", "meta-item", company.state));
-  meta.appendChild(el("span", "meta-sep", "·"));
   meta.appendChild(el("span", "meta-item tabular", formatDate(company.incorporated)));
-  meta.appendChild(el("span", "meta-sep", "·"));
   meta.appendChild(el("span", "meta-item tabular", formatCapital(company.paid_up_capital_inr)));
 
-  row.appendChild(meta);
-  return row;
+  card.appendChild(meta);
+  return card;
 }
