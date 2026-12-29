@@ -11,7 +11,7 @@ import "./styles.css";
 
 const EXAMPLE_QUERIES = [
   { label: "Chandika Textile", query: "chandika textile" },
-  { label: "Everline Foods (old name)", query: "everline foods" },
+  { label: "Everline Foods", query: "everline foods" },
   { label: "U63241UP2023PTC100000", query: "U63241UP2023PTC100000" },
 ];
 
@@ -25,7 +25,6 @@ let debounceTimer: number | null = null;
 let coldStartTimer: number | null = null;
 let activeController: AbortController | null = null;
 
-// Elements reused in search view so focus stays inside the input while typing
 let searchInput: HTMLInputElement | null = null;
 let clearBtn: HTMLButtonElement | null = null;
 let stateSelect: HTMLSelectElement | null = null;
@@ -108,7 +107,15 @@ function renderSearchShell(): void {
   appRoot.textContent = "";
 
   const header = el("header", "page-header");
-  const title = el("h1", "page-title", "Company search");
+  const titleLink = el("a", "brand-link", "Company search");
+  titleLink.href = "/";
+  titleLink.addEventListener("click", (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+    ev.preventDefault();
+    navigate("/");
+  });
+  const title = el("h1", "page-title");
+  title.appendChild(titleLink);
   header.appendChild(title);
   appRoot.appendChild(header);
 
@@ -121,17 +128,17 @@ function renderSearchShell(): void {
     updateUrlAndSearch(false);
   });
 
-  const label = el("label", "search-label", "Name, old name or company number");
+  const label = el("label", "sr-only", "Search by company name, former name, or CIN");
   label.htmlFor = "search-input";
   form.appendChild(label);
 
-  const inputRow = el("div", "search-input-row");
+  const inputRow = el("div", "search-bar");
   searchInput = el("input", "search-input");
   searchInput.id = "search-input";
   searchInput.type = "search";
   searchInput.autocomplete = "off";
   searchInput.spellcheck = false;
-  searchInput.placeholder = "e.g. chandika textile or U63241UP2023PTC100000";
+  searchInput.placeholder = "Company name, former name, or CIN";
   searchInput.maxLength = 180;
   searchInput.value = currentState.q;
 
@@ -146,7 +153,7 @@ function renderSearchShell(): void {
   clearBtn = el("button", "clear-btn", "Clear");
   clearBtn.type = "button";
   clearBtn.hidden = currentState.q.length === 0;
-  clearBtn.setAttribute("aria-label", "Clear search text");
+  clearBtn.setAttribute("aria-label", "Clear search");
   clearBtn.addEventListener("click", () => {
     currentState.q = "";
     currentState.page = 1;
@@ -200,6 +207,7 @@ function renderSearchShell(): void {
 
   statusBanner = el("div", "status-banner");
   statusBanner.setAttribute("aria-live", "polite");
+  statusBanner.hidden = true;
   appRoot.appendChild(statusBanner);
 
   liveCount = el("p", "result-count");
@@ -224,7 +232,7 @@ function scheduleSearch(): void {
   debounceTimer = window.setTimeout(() => {
     debounceTimer = null;
     updateUrlAndSearch(false);
-  }, 250);
+  }, 220);
 }
 
 async function runSearch(appendPage: boolean): Promise<void> {
@@ -236,12 +244,12 @@ async function runSearch(appendPage: boolean): Promise<void> {
   const controller = new AbortController();
   activeController = controller;
 
-  statusBanner.textContent = "Searching";
+  statusBanner.textContent = "Searching…";
   statusBanner.hidden = false;
 
   coldStartTimer = window.setTimeout(() => {
     if (statusBanner && activeController === controller) {
-      statusBanner.textContent = "Starting search, this takes a few seconds";
+      statusBanner.textContent = "Starting search, please wait a moment…";
       statusBanner.hidden = false;
     }
   }, 2000);
@@ -259,10 +267,8 @@ async function runSearch(appendPage: boolean): Promise<void> {
     knownStatuses = data.statuses;
     syncFilterControls();
 
-    // Complete exact company number opens its company page directly
     if (data.exact_company_redirect && !appendPage) {
-      const target = data.exact_company_redirect;
-      navigate(target);
+      navigate(data.exact_company_redirect);
       return;
     }
 
@@ -295,10 +301,8 @@ function renderSearchError(): void {
   resultsContainer.textContent = "";
 
   const box = el("div", "state-block");
-  box.appendChild(el("p", "state-heading", "Search is unavailable"));
-  box.appendChild(el("p", "state-copy", "The search service could not be reached. Please try again."));
-
-  const retryBtn = el("button", "action-btn", "Retry");
+  box.appendChild(el("p", "state-heading", "Search is temporarily unavailable."));
+  const retryBtn = el("button", "action-btn", "Try again");
   retryBtn.type = "button";
   retryBtn.addEventListener("click", () => runSearch(false));
   box.appendChild(retryBtn);
@@ -310,20 +314,12 @@ function renderEmptyHome(): void {
   liveCount.textContent = "";
   resultsContainer.textContent = "";
 
-  const block = el("div", "state-block");
-  block.appendChild(
-    el(
-      "p",
-      "state-copy",
-      "Search by current name, old name, or company number. Spelling mistakes are handled.",
-    ),
-  );
-
+  const block = el("div", "empty-home");
   const examples = el("div", "examples-row");
-  examples.appendChild(el("span", "examples-label", "Examples:"));
+  examples.appendChild(el("span", "examples-label", "Try"));
 
   for (const ex of EXAMPLE_QUERIES) {
-    const btn = el("button", "example-btn", ex.label);
+    const btn = el("button", "example-link", ex.label);
     btn.type = "button";
     btn.addEventListener("click", () => {
       currentState.q = ex.query;
@@ -337,6 +333,28 @@ function renderEmptyHome(): void {
 
   block.appendChild(examples);
   resultsContainer.appendChild(block);
+}
+
+function createDidYouMeanLine(suggestedQuery: string): HTMLElement {
+  const line = el("p", "did-you-mean");
+  line.appendChild(document.createTextNode("Did you mean "));
+
+  const btn = el("button", "dym-btn", suggestedQuery);
+  btn.type = "button";
+  btn.addEventListener("click", () => {
+    currentState.q = suggestedQuery;
+    currentState.page = 1;
+    if (searchInput) {
+      searchInput.value = suggestedQuery;
+      searchInput.focus();
+    }
+    if (clearBtn) clearBtn.hidden = false;
+    updateUrlAndSearch(false);
+  });
+
+  line.appendChild(btn);
+  line.appendChild(document.createTextNode("?"));
+  return line;
 }
 
 function renderSearchResults(data: SearchResponse): void {
@@ -354,43 +372,37 @@ function renderSearchResults(data: SearchResponse): void {
   if (data.query_type === "too_short" || data.query_type === "generic") {
     liveCount.textContent = "";
     const block = el("div", "state-block");
-    block.appendChild(el("p", "state-copy", data.match_notice || "Type at least 2 characters."));
+    block.appendChild(el("p", "state-copy", data.match_notice || "Enter at least 2 characters."));
     resultsContainer.appendChild(block);
     return;
+  }
+
+  if (data.corrected_query && data.corrected_query.toLowerCase() !== data.query.trim().toLowerCase()) {
+    resultsContainer.appendChild(createDidYouMeanLine(data.corrected_query));
   }
 
   if (data.match_notice) {
     resultsContainer.appendChild(el("p", "notice-line", data.match_notice));
   }
 
-  if (data.corrected_query) {
-    const correctedLine = el("p", "notice-line");
-    correctedLine.appendChild(document.createTextNode("Showing results for "));
-    const strong = el("strong", undefined, data.corrected_query);
-    correctedLine.appendChild(strong);
-    resultsContainer.appendChild(correctedLine);
-  }
-
   if (data.total === 0) {
-    liveCount.textContent = "0 companies";
+    liveCount.textContent = "";
     const block = el("div", "state-block");
 
     if (data.query) {
       const heading = el("p", "state-heading");
-      heading.appendChild(document.createTextNode("No company matches "));
+      heading.appendChild(document.createTextNode("No results for "));
       heading.appendChild(el("strong", undefined, data.query));
       block.appendChild(heading);
     } else {
-      block.appendChild(el("p", "state-heading", "No companies match the selected filters."));
+      block.appendChild(el("p", "state-heading", "No companies match these filters."));
     }
 
-    const suggestions = el("ul", "suggestions-list");
     if (data.hidden_by_filters > 0) {
-      const li = el("li");
       const clearFiltersBtn = el(
         "button",
         "text-btn",
-        `Clear filters (${data.hidden_by_filters} hidden ${data.hidden_by_filters === 1 ? "match" : "matches"})`,
+        `Clear filters (${data.hidden_by_filters} more ${data.hidden_by_filters === 1 ? "result" : "results"})`,
       );
       clearFiltersBtn.type = "button";
       clearFiltersBtn.addEventListener("click", () => {
@@ -400,16 +412,14 @@ function renderSearchResults(data: SearchResponse): void {
         syncFilterControls();
         updateUrlAndSearch(false);
       });
-      li.appendChild(clearFiltersBtn);
-      suggestions.appendChild(li);
+      block.appendChild(clearFiltersBtn);
+    } else {
+      block.appendChild(el("p", "state-copy", "Try a shorter name, former name, or CIN."));
     }
-    suggestions.appendChild(el("li", undefined, "Use fewer words"));
-    suggestions.appendChild(el("li", undefined, "Try an old name"));
-    suggestions.appendChild(el("li", undefined, "Paste the company number"));
-    block.appendChild(suggestions);
+
     resultsContainer.appendChild(block);
   } else {
-    liveCount.textContent = `${data.total} ${data.total === 1 ? "company" : "companies"}`;
+    liveCount.textContent = `${data.total} ${data.total === 1 ? "result" : "results"}`;
     const list = el("div", "results-list");
     for (const company of data.results) {
       const href = buildCompanyUrl(company.slug, company.company_number, currentState);
@@ -432,7 +442,7 @@ function renderSearchResults(data: SearchResponse): void {
 
   if (data.related.length > 0) {
     const relatedSection = el("section", "related-section");
-    relatedSection.appendChild(el("h2", "section-heading", "Related by meaning"));
+    relatedSection.appendChild(el("h2", "section-heading", "Related companies"));
     const relList = el("div", "results-list");
     for (const company of data.related) {
       const href = buildCompanyUrl(company.slug, company.company_number, currentState);
@@ -451,7 +461,7 @@ async function renderCompanyView(cin: string, backQuery: string): Promise<void> 
   appRoot.textContent = "";
 
   const backHref = backQuery ? `/${backQuery}` : "/";
-  const backLink = el("a", "back-link", "← Back to results");
+  const backLink = el("a", "back-link", "← Back to search");
   backLink.href = backHref;
   backLink.addEventListener("click", (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
@@ -460,7 +470,7 @@ async function renderCompanyView(cin: string, backQuery: string): Promise<void> 
   });
   appRoot.appendChild(backLink);
 
-  const loading = el("p", "status-banner", "Loading company...");
+  const loading = el("p", "status-banner", "Loading…");
   appRoot.appendChild(loading);
 
   const controller = new AbortController();
@@ -484,7 +494,7 @@ async function renderCompanyView(cin: string, backQuery: string): Promise<void> 
       block.appendChild(el("p", "state-copy", `No record exists for ${cin}.`));
     } else {
       block.appendChild(el("h1", "page-title", "Could not load company"));
-      const retryBtn = el("button", "action-btn", "Retry");
+      const retryBtn = el("button", "action-btn", "Try again");
       retryBtn.type = "button";
       retryBtn.addEventListener("click", () => renderCompanyView(cin, backQuery));
       block.appendChild(retryBtn);
@@ -498,7 +508,17 @@ function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): vo
   document.title = `${company.name} — Company search`;
 
   const header = el("header", "detail-header");
-  header.appendChild(el("h1", "detail-title", company.name));
+  const titleRow = el("div", "detail-title-row");
+  titleRow.appendChild(el("h1", "detail-title", company.name));
+  titleRow.appendChild(
+    el(
+      "span",
+      company.status === "Active" ? "status-label is-active" : "status-label",
+      company.status,
+    ),
+  );
+  header.appendChild(titleRow);
+
   if (company.old_name) {
     header.appendChild(el("p", "detail-old-name", `Formerly ${company.old_name}`));
   }
@@ -518,25 +538,33 @@ function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): vo
   const numWrap = el("span", "meta-cin");
   numWrap.appendChild(el("span", "tabular", company.company_number));
   numWrap.appendChild(createCopyButton(company.company_number, "Copy"));
-  addRow("Company number", numWrap);
+  addRow("CIN", numWrap);
 
-  addRow(
-    "Status",
-    el(
-      "span",
-      company.status === "Active" ? "status-text status-active" : "status-text status-inactive",
-      company.status,
-    ),
-  );
   addRow("State", el("span", undefined, company.state));
   addRow("Incorporated", el("span", "tabular", formatDate(company.incorporated)));
-  addRow("Paid-up capital", el("span", "tabular", formatCapital(company.paid_up_capital_inr)));
+
+  const capitalWrap = el("div", "capital-block");
+  capitalWrap.appendChild(el("span", "tabular", formatCapital(company.paid_up_capital_inr)));
+  if (
+    Number.isFinite(company.paid_up_capital_adjusted_inr) &&
+    company.paid_up_capital_adjusted_inr > 0 &&
+    company.inflation_base_year > Number(company.incorporated.slice(0, 4))
+  ) {
+    capitalWrap.appendChild(
+      el(
+        "span",
+        "capital-adjusted tabular",
+        `${formatCapital(company.paid_up_capital_adjusted_inr)} in ${company.inflation_base_year} INR (inflation-adjusted)`,
+      ),
+    );
+  }
+  addRow("Paid-up capital", capitalWrap);
 
   appRoot.appendChild(dl);
 
   if (others.length > 0) {
     const section = el("section", "related-section");
-    section.appendChild(el("h2", "section-heading", "Others with this name"));
+    section.appendChild(el("h2", "section-heading", "Same registered name"));
     const list = el("div", "results-list");
     for (const other of others) {
       const baseHref = `/company/${encodeURIComponent(other.slug)}/${encodeURIComponent(other.company_number)}`;
@@ -563,7 +591,6 @@ function handleRoute(): void {
 
 window.addEventListener("popstate", handleRoute);
 
-// Warm up backend on page load to reduce cold-start delay
 fetchHealth()
   .then((health) => {
     if (health.states) knownStates = health.states;
@@ -571,7 +598,7 @@ fetchHealth()
     syncFilterControls();
   })
   .catch(() => {
-    // Non-fatal; search call will show error state if backend is unreachable
+    // Non-fatal; search call handles unavailable backend
   });
 
 handleRoute();

@@ -1,6 +1,7 @@
 """Build-time data validator and index generator.
 
-Reads data/companies.csv, validates schema and uniqueness, writes:
+Reads data/companies.csv, validates schema and uniqueness, computes inflation-
+adjusted paid-up capital (World Bank annual India CPI rates to 2025), and writes:
   - api/_data/index.json
   - api/_data/embeddings.npy (when --skip-embeddings is not passed)
 """
@@ -39,6 +40,70 @@ REQUIRED_COLUMNS = [
 ]
 
 ALLOWED_STATUSES = {"Active", "Strike Off", "Amalgamated", "Under Liquidation"}
+
+# World Bank annual consumer price inflation (%) for India, 1985-2025
+INFLATION_BASE_YEAR = 2025
+INDIA_CPI_ANNUAL_PCT: dict[int, float] = {
+    1985: 5.56,
+    1986: 8.73,
+    1987: 8.80,
+    1988: 9.38,
+    1989: 7.07,
+    1990: 8.97,
+    1991: 13.87,
+    1992: 11.79,
+    1993: 6.33,
+    1994: 10.25,
+    1995: 10.22,
+    1996: 8.98,
+    1997: 7.16,
+    1998: 13.23,
+    1999: 4.67,
+    2000: 4.01,
+    2001: 3.78,
+    2002: 4.30,
+    2003: 3.81,
+    2004: 3.77,
+    2005: 4.25,
+    2006: 5.80,
+    2007: 6.37,
+    2008: 8.35,
+    2009: 10.88,
+    2010: 11.99,
+    2011: 8.91,
+    2012: 9.48,
+    2013: 10.02,
+    2014: 6.67,
+    2015: 4.91,
+    2016: 4.95,
+    2017: 3.33,
+    2018: 3.94,
+    2019: 3.73,
+    2020: 6.62,
+    2021: 5.13,
+    2022: 6.70,
+    2023: 5.65,
+    2024: 4.95,
+    2025: 2.40,
+}
+
+
+def adjust_for_inflation(amount_inr: int, incorporated_iso: str, base_year: int = INFLATION_BASE_YEAR) -> int:
+    """Compound annual India CPI inflation from the year after incorporation through base_year."""
+    if amount_inr <= 0:
+        return 0
+    try:
+        inc_year = int(incorporated_iso[:4])
+    except (ValueError, IndexError):
+        return amount_inr
+    if inc_year >= base_year:
+        return amount_inr
+
+    factor = 1.0
+    for yr in range(inc_year + 1, base_year + 1):
+        rate = INDIA_CPI_ANNUAL_PCT.get(yr, 0.0)
+        factor *= 1.0 + (rate / 100.0)
+    return int(round(amount_inr * factor))
 
 
 def validate_and_load(csv_path: Path) -> tuple[list[dict[str, object]], dict[str, int]]:
@@ -97,6 +162,8 @@ def validate_and_load(csv_path: Path) -> tuple[list[dict[str, object]], dict[str
                     f"Line {line_no}: invalid paid_up_capital_inr for {cin}"
                 ) from exc
 
+            capital_adjusted = adjust_for_inflation(capital, incorporated, INFLATION_BASE_YEAR)
+
             name_tokens = tokenise(name, drop_optional=True)
             old_tokens = tokenise(old_name, drop_optional=True)
             for tok in name_tokens:
@@ -113,6 +180,8 @@ def validate_and_load(csv_path: Path) -> tuple[list[dict[str, object]], dict[str
                     "incorporated": incorporated,
                     "status": status,
                     "paid_up_capital_inr": capital,
+                    "paid_up_capital_adjusted_inr": capital_adjusted,
+                    "inflation_base_year": INFLATION_BASE_YEAR,
                     "slug": slugify_company_name(name),
                     "norm_name": normalise_text(name),
                     "norm_old_name": normalise_text(old_name),
@@ -178,6 +247,7 @@ def main() -> None:
     index_path = args.out / "index.json"
     payload = {
         "count": len(records),
+        "inflation_base_year": INFLATION_BASE_YEAR,
         "states": sorted({str(r["state"]) for r in records}),
         "statuses": sorted({str(r["status"]) for r in records}),
         "vocab": vocab,

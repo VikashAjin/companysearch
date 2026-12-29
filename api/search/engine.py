@@ -75,6 +75,8 @@ class CompanySearchEngine:
                 "incorporated": str(raw["incorporated"]).strip(),
                 "status": str(raw["status"]).strip(),
                 "paid_up_capital_inr": int(raw["paid_up_capital_inr"]),
+                "paid_up_capital_adjusted_inr": int(raw.get("paid_up_capital_adjusted_inr", raw["paid_up_capital_inr"])),
+                "inflation_base_year": int(raw.get("inflation_base_year", 2025)),
                 "slug": raw.get("slug") or slugify_company_name(name),
                 "norm_name": norm_name,
                 "norm_old_name": norm_old,
@@ -142,6 +144,8 @@ class CompanySearchEngine:
             "incorporated": rec["incorporated"],
             "status": rec["status"],
             "paid_up_capital_inr": rec["paid_up_capital_inr"],
+            "paid_up_capital_adjusted_inr": rec["paid_up_capital_adjusted_inr"],
+            "inflation_base_year": rec["inflation_base_year"],
             "slug": rec["slug"],
             "same_name_count": self._name_counts[rec["norm_name"]],
         }

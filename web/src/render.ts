@@ -91,7 +91,6 @@ export function appendHighlightedText(
       parent.appendChild(document.createTextNode(text.slice(cursor, bestStart)));
     }
 
-    // Expand bold span to the end of the word if prefix-matched
     let matchEnd = bestStart + bestLen;
     while (matchEnd < text.length && /[a-zA-Z0-9]/.test(text[matchEnd])) {
       matchEnd += 1;
@@ -141,7 +140,7 @@ export function createCompanyRow(
 ): HTMLElement {
   const row = el("article", "result-row");
 
-  const header = el("div", "result-header");
+  const top = el("div", "result-top");
   const titleLink = el("a", "result-name");
   titleLink.href = href;
   titleLink.addEventListener("click", (ev) => {
@@ -158,53 +157,37 @@ export function createCompanyRow(
 
   const statusText = el(
     "span",
-    company.status === "Active" ? "status-text status-active" : "status-text status-inactive",
+    company.status === "Active" ? "status-label is-active" : "status-label",
     company.status,
   );
-  header.appendChild(titleLink);
-  header.appendChild(statusText);
-  row.appendChild(header);
+
+  top.appendChild(titleLink);
+  top.appendChild(statusText);
+  row.appendChild(top);
 
   if (company.old_name) {
-    const oldLine = el("p", "result-old-name");
-    oldLine.appendChild(document.createTextNode("Formerly "));
+    const former = el("p", "result-former");
+    former.appendChild(document.createTextNode("Formerly "));
     if (company.matched_field === "old_name" && !options?.isRelated) {
-      appendHighlightedText(oldLine, company.old_name, company.highlight_terms);
-      oldLine.appendChild(document.createTextNode(" (matched old name)"));
+      appendHighlightedText(former, company.old_name, company.highlight_terms);
     } else {
-      oldLine.appendChild(document.createTextNode(company.old_name));
+      former.appendChild(document.createTextNode(company.old_name));
     }
-    row.appendChild(oldLine);
-  }
-
-  if (company.close_number) {
-    const checkNote = el(
-      "p",
-      "result-note",
-      company.match_reason || "Close number, please check.",
-    );
-    row.appendChild(checkNote);
-  }
-
-  if (company.same_name_count > 1 && !options?.isRelated) {
-    const dupNote = el(
-      "p",
-      "result-note",
-      `${company.same_name_count} companies share this name. Check the number and state.`,
-    );
-    row.appendChild(dupNote);
+    row.appendChild(former);
   }
 
   const meta = el("div", "result-meta");
 
   const cinGroup = el("span", "meta-cin");
-  const cinText = el("span", "tabular", company.company_number);
-  cinGroup.appendChild(cinText);
+  cinGroup.appendChild(el("span", "tabular", company.company_number));
   cinGroup.appendChild(createCopyButton(company.company_number, "Copy"));
   meta.appendChild(cinGroup);
 
+  meta.appendChild(el("span", "meta-sep", "·"));
   meta.appendChild(el("span", "meta-item", company.state));
-  meta.appendChild(el("span", "meta-item tabular", `Inc. ${formatDate(company.incorporated)}`));
+  meta.appendChild(el("span", "meta-sep", "·"));
+  meta.appendChild(el("span", "meta-item tabular", formatDate(company.incorporated)));
+  meta.appendChild(el("span", "meta-sep", "·"));
   meta.appendChild(el("span", "meta-item tabular", formatCapital(company.paid_up_capital_inr)));
 
   row.appendChild(meta);

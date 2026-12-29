@@ -6,6 +6,8 @@ export interface CompanyRecord {
   incorporated: string;
   status: string;
   paid_up_capital_inr: number;
+  paid_up_capital_adjusted_inr: number;
+  inflation_base_year: number;
   slug: string;
   same_name_count: number;
   matched_field?: string;
