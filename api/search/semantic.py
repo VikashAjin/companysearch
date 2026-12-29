@@ -1,8 +1,10 @@
 """All ChromaDB code lives here.
 
-Uses open-source ChromaDB with an in-memory EphemeralClient (no Chroma Cloud).
-Embeddings are precomputed at build time with all-MiniLM-L6-v2 (ONNX) so
-runtime cold start avoids downloading model weights.
+Uses open-source ChromaDB with an in-memory EphemeralClient (no Chroma Cloud)
+when `chromadb` is installed (e.g. local dev). On size-constrained serverless
+deployments without `chromadb`, falls back cleanly to lexical-only search
+(or direct NumPy + ONNX query embedding if a bundled model is present under
+`api/_data/model/`).
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ class SemanticIndex:
         self._client: Any = None
         self._collection: Any = None
         self._embed_fn: Any = None
+        self._backend: str = "none"
         self.ready = False
         self.error: str | None = None
 
@@ -30,13 +33,14 @@ class SemanticIndex:
         records: list[dict[str, Any]],
         embeddings_path: Path | None = None,
     ) -> bool:
-        """Initialise EphemeralClient and populate vectors."""
+        """Initialise ChromaDB EphemeralClient when available."""
         try:
             import chromadb
             from chromadb.utils import embedding_functions
-        except Exception as exc:  # pragma: no cover - optional runtime check
+        except Exception as exc:
             self.ready = False
-            self.error = f"chromadb unavailable: {exc}"
+            self._backend = "none"
+            self.error = f"chromadb not installed in this runtime (lexical mode): {exc}"
             return False
 
         try:
@@ -110,11 +114,13 @@ class SemanticIndex:
                     embeddings=embeddings[start:end],
                 )
 
+            self._backend = "chromadb"
             self.ready = True
             self.error = None
             return True
         except Exception as exc:
             self.ready = False
+            self._backend = "none"
             self.error = str(exc)
             return False
 
