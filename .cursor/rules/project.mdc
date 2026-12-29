@@ -1,0 +1,12 @@
+---
+description: Project rules
+alwaysApply: true
+---
+- Frontend: Vite + TypeScript. Backend: Python 3.12 + FastAPI. Ask before adding a dependency.
+- All ChromaDB code stays in api/search/semantic.py.
+- Do not use Chroma Cloud; it is shut down.
+- Every search behaviour change needs a pytest case.
+- Never use innerHTML with data or user input.
+- Follow the kill-ai-slop rules. Must work at 360px and by keyboard.
+- One small change at a time; say how to check it.
+- Not in scope yet: autocomplete, sortable table, spelling-variant dictionary.
