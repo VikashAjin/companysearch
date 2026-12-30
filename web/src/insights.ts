@@ -5,7 +5,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Restrained, readable palette for the 10 Indian states in the dataset
 export const STATE_COLORS: Record<string, string> = {
-  Maharashtra: "#d96b27",
+  Maharashtra: "#ff580f",
   Karnataka: "#3b6ea5",
   "Tamil Nadu": "#2e7d5b",
   Gujarat: "#c49029",
