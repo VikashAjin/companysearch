@@ -849,6 +849,7 @@ body {
 .india-map-wrap {
   width: 100%;
   max-width: 380px;
+  aspect-ratio: 1000 / 1100;
   margin: 0 auto;
 }
 

@@ -348,6 +348,7 @@ export function renderInsightsView(
 
   // 2. State-wise geographic overview (india-map-studio boundaries + percentage table)
   const mapCard = el("section", "viz-card");
+  mapCard.id = "state-map";
   mapCard.appendChild(el("h2", "viz-title", "State-wise distribution"));
 
   const mapTip = el("div", "viz-tooltip", "Hover a state to view its share");

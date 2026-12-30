@@ -820,7 +820,7 @@ function renderEmptyHome(): void {
     "State map",
     "Geographic share of registered companies across all 10 states.",
     "View map",
-    "/insights",
+    "/insights#state-map",
     "is-map",
   );
 
@@ -1095,6 +1095,15 @@ async function renderInsightsPage(): Promise<void> {
       (state) => navigate(buildSearchUrl({ states: [state] })),
       (industry) => navigate(buildSearchUrl({ industry })),
     );
+    const hash = window.location.hash.replace(/^#/, "");
+    if (hash) {
+      window.requestAnimationFrame(() => {
+        const target = document.getElementById(hash);
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+    }
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") return;
     area.textContent = "";
