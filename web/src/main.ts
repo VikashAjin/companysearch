@@ -561,6 +561,9 @@ function renderSearchShell(): void {
     updateUrlAndSearch(false);
   });
 
+  const heroTitle = el("h2", "landing-hero-title", "Finder for Finance");
+  form.appendChild(heroTitle);
+
   const label = el("label", "sr-only", "Search by company name, former name, or CIN");
   label.htmlFor = "search-input";
   form.appendChild(label);

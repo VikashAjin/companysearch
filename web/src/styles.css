@@ -1267,10 +1267,25 @@ body {
   outline-offset: 2px;
 }
 
-/* Minimal centered landing hero — search box + searchable data box above the fold */
+.landing-hero-title {
+  display: none;
+  margin: 0 0 26px 0;
+  text-align: center;
+  font-size: clamp(32px, 5vw, 48px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--dark);
+}
+
+.search-form.is-landing .landing-hero-title {
+  display: block;
+}
+
+/* Minimal centered landing hero — title + search box + searchable data box above the fold */
 .search-form.is-landing {
   max-width: 580px;
-  margin: clamp(110px, 25vh, 230px) auto 0;
+  margin: clamp(115px, 24vh, 220px) auto 0;
   padding: 0;
   background-color: transparent;
   border: none;
