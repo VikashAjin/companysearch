@@ -68,11 +68,11 @@ export function createStatusIndicator(status: string): HTMLElement {
 
   const icon = svgEl("svg", {
     viewBox: "0 0 16 16",
-    width: "14",
-    height: "14",
+    width: "16",
+    height: "16",
     fill: "none",
     stroke: "currentColor",
-    "stroke-width": "1.6",
+    "stroke-width": "2",
     "stroke-linecap": "round",
     "stroke-linejoin": "round",
     "aria-hidden": "true",
@@ -196,7 +196,15 @@ export function createCompanyRow(
   onNavigate: (href: string) => void,
   options?: { isRelated?: boolean },
 ): HTMLElement {
-  const card = el("article", "result-card");
+  const cardStatusClass =
+    company.status === "Active"
+      ? "card-status-active"
+      : company.status === "Strike Off"
+        ? "card-status-strike"
+        : company.status === "Amalgamated"
+          ? "card-status-amalgamated"
+          : "card-status-liquidation";
+  const card = el("article", `result-card ${cardStatusClass}`);
 
   const top = el("div", "result-top");
   const titleLink = el("a", "result-name");

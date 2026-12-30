@@ -28,11 +28,20 @@ import {
 } from "./state";
 import "./styles.css";
 
-const EXAMPLE_QUERIES = [
-  { label: "Chandika Textile", query: "chandika textile" },
-  { label: "Everline Foods", query: "everline foods" },
-  { label: "U63241UP2023PTC100000", query: "U63241UP2023PTC100000" },
+const DISCLAIMER_STORAGE_KEY = "company_search_disclaimer_accepted";
+const FILESURE_URL = ["https:", "", "www.filesure.in", ""].join("/");
+
+const TYPING_PLACEHOLDERS = [
+  "Company name — Chandika Textiles",
+  "Former name — Everline Foods",
+  "CIN — U63241UP2023PTC100000",
+  "Industry — Software or Agro",
 ];
+
+let typingTimer: number | null = null;
+let typingPhraseIdx = 0;
+let typingCharIdx = 0;
+let typingDeleting = false;
 
 const appRoot = document.getElementById("app") as HTMLElement;
 
@@ -102,7 +111,65 @@ function navigate(path: string, replace = false): void {
   handleRoute();
 }
 
+function stopPlaceholderTyping(): void {
+  if (typingTimer !== null) {
+    window.clearTimeout(typingTimer);
+    typingTimer = null;
+  }
+}
+
+function startPlaceholderTyping(): void {
+  stopPlaceholderTyping();
+  if (!searchInput) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    searchInput.placeholder = "Company name, former name, or CIN";
+    return;
+  }
+  if (currentState.q.length > 0 || document.activeElement === searchInput) {
+    searchInput.placeholder = "Company name, former name, or CIN";
+    return;
+  }
+
+  const tick = () => {
+    if (!searchInput || !searchInput.isConnected) {
+      stopPlaceholderTyping();
+      return;
+    }
+    if (currentState.q.length > 0 || document.activeElement === searchInput) {
+      searchInput.placeholder = "Company name, former name, or CIN";
+      stopPlaceholderTyping();
+      return;
+    }
+
+    const phrase = TYPING_PLACEHOLDERS[typingPhraseIdx];
+    let delay = 55;
+
+    if (!typingDeleting) {
+      typingCharIdx += 1;
+      searchInput.placeholder = `${phrase.slice(0, typingCharIdx)}|`;
+      if (typingCharIdx >= phrase.length) {
+        typingDeleting = true;
+        delay = 1600;
+      }
+    } else {
+      typingCharIdx -= 1;
+      searchInput.placeholder = `${phrase.slice(0, Math.max(0, typingCharIdx))}|`;
+      delay = 28;
+      if (typingCharIdx <= 0) {
+        typingDeleting = false;
+        typingPhraseIdx = (typingPhraseIdx + 1) % TYPING_PLACEHOLDERS.length;
+        delay = 320;
+      }
+    }
+
+    typingTimer = window.setTimeout(tick, delay);
+  };
+
+  typingTimer = window.setTimeout(tick, 250);
+}
+
 function clearTimers(): void {
+  stopPlaceholderTyping();
   if (debounceTimer !== null) {
     window.clearTimeout(debounceTimer);
     debounceTimer = null;
@@ -518,8 +585,17 @@ function renderSearchShell(): void {
     currentState.q = searchInput.value;
     currentState.page = 1;
     if (clearBtn) clearBtn.hidden = currentState.q.length === 0;
+    if (currentState.q.length > 0) {
+      stopPlaceholderTyping();
+      searchInput.placeholder = "Company name, former name, or CIN";
+    }
     scheduleSuggest();
     scheduleSearch();
+  });
+
+  searchInput.addEventListener("focus", () => {
+    stopPlaceholderTyping();
+    if (searchInput) searchInput.placeholder = "Company name, former name, or CIN";
   });
 
   searchInput.addEventListener("keydown", (ev) => {
@@ -542,6 +618,9 @@ function renderSearchShell(): void {
 
   searchInput.addEventListener("blur", () => {
     window.setTimeout(() => hideSuggestions(), 120);
+    if (currentState.q.length === 0) {
+      startPlaceholderTyping();
+    }
   });
 
   clearBtn = el("button", "clear-btn", "Clear");
@@ -632,6 +711,10 @@ function renderSearchShell(): void {
     }),
   );
 
+  if (!currentState.q.trim() && !hasAnyFilter(currentState)) {
+    form.classList.add("is-landing");
+  }
+
   appRoot.appendChild(form);
 
   statusBanner = el("div", "status-banner");
@@ -648,6 +731,9 @@ function renderSearchShell(): void {
   appRoot.appendChild(resultsContainer);
 
   syncBasicControls();
+  if (currentState.q.length === 0) {
+    startPlaceholderTyping();
+  }
 }
 
 function updateUrlAndSearch(appendPage: boolean): void {
@@ -755,33 +841,17 @@ function renderEmptyHome(): void {
 
   const landing = el("div", "landing-shell");
 
-  // Short description right beneath the centered search box
-  const desc = el(
-    "p",
-    "landing-desc",
-    "Search 600 Indian companies by name, former name, or CIN.",
-  );
-  landing.appendChild(desc);
-
-  // Example queries
-  const examples = el("div", "examples-row is-centered");
-  examples.appendChild(el("span", "examples-label", "Try"));
-  for (const ex of EXAMPLE_QUERIES) {
-    const btn = el("button", "example-link", ex.label);
-    btn.type = "button";
-    btn.addEventListener("click", () => {
-      currentState.q = ex.query;
-      currentState.page = 1;
-      if (searchInput) searchInput.value = ex.query;
-      if (clearBtn) clearBtn.hidden = false;
-      updateUrlAndSearch(false);
-    });
-    examples.appendChild(btn);
-  }
-  landing.appendChild(examples);
-
-  // Secondary feature cards
+  // Push secondary features below the fold so the top stays calm and uncluttered
+  const spacer = el("div", "landing-spacer");
+  const scrollCue = el("button", "scroll-cue", "Explore insights & rankings ↓");
+  scrollCue.type = "button";
   const grid = el("div", "feature-grid");
+  scrollCue.addEventListener("click", () => {
+    grid.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  spacer.appendChild(scrollCue);
+  landing.appendChild(spacer);
+
   const addCard = (
     title: string,
     summary: string,
@@ -826,6 +896,7 @@ function renderEmptyHome(): void {
 
   landing.appendChild(grid);
   resultsContainer.appendChild(landing);
+  startPlaceholderTyping();
 }
 
 function createDidYouMeanLine(suggestedQuery: string): HTMLElement {
@@ -1271,4 +1342,58 @@ fetchHealth()
     // Non-fatal
   });
 
+function hasAcceptedDisclaimer(): boolean {
+  try {
+    return window.localStorage.getItem(DISCLAIMER_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function showFirstVisitDisclaimer(): void {
+  if (hasAcceptedDisclaimer()) return;
+  if (document.querySelector(".disclaimer-backdrop")) return;
+
+  const backdrop = el("div", "disclaimer-backdrop");
+  backdrop.setAttribute("role", "dialog");
+  backdrop.setAttribute("aria-modal", "true");
+  backdrop.setAttribute("aria-labelledby", "disclaimer-title");
+
+  const modal = el("div", "disclaimer-modal");
+  const title = el("h2", "disclaimer-title", "Testing disclaimer");
+  title.id = "disclaimer-title";
+  modal.appendChild(title);
+  modal.appendChild(
+    el("p", "disclaimer-text", "For testing purposes only, not real world data."),
+  );
+
+  const actions = el("div", "disclaimer-actions");
+
+  const proceedBtn = el("button", "disclaimer-btn-primary", "Proceed to site");
+  proceedBtn.type = "button";
+  proceedBtn.addEventListener("click", () => {
+    try {
+      window.localStorage.setItem(DISCLAIMER_STORAGE_KEY, "1");
+    } catch {
+      // Ignore storage errors
+    }
+    backdrop.remove();
+    if (searchInput && searchInput.isConnected) {
+      searchInput.focus();
+    }
+  });
+
+  const redirectLink = el("a", "disclaimer-btn-secondary", "No, I want real world data");
+  redirectLink.href = FILESURE_URL;
+
+  actions.appendChild(proceedBtn);
+  actions.appendChild(redirectLink);
+  modal.appendChild(actions);
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+
+  proceedBtn.focus();
+}
+
 handleRoute();
+showFirstVisitDisclaimer();

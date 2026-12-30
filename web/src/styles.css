@@ -412,14 +412,32 @@ body {
 
 .result-card {
   position: relative;
-  padding: 16px 18px;
+  padding: 16px 18px 16px 18px;
   background-color: var(--surface);
   border: 1px solid var(--border);
+  border-left: 5px solid var(--border);
   border-radius: var(--radius);
 }
 
 .result-card:hover {
   border-color: var(--accent);
+  border-left-color: var(--accent);
+}
+
+.result-card.card-status-active {
+  border-left-color: var(--status-active);
+}
+
+.result-card.card-status-strike {
+  border-left-color: var(--status-strike);
+}
+
+.result-card.card-status-amalgamated {
+  border-left-color: var(--status-amalgamated);
+}
+
+.result-card.card-status-liquidation {
+  border-left-color: var(--status-liquidation);
 }
 
 .result-top {
@@ -450,15 +468,16 @@ body {
 .status-corner {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-shrink: 0;
-  padding: 3px 9px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.3;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
   white-space: nowrap;
   border-radius: 999px;
-  border: 1px solid transparent;
+  border: 1.5px solid transparent;
 }
 
 .status-icon {
@@ -468,25 +487,25 @@ body {
 .status-active {
   color: var(--status-active);
   background-color: var(--status-active-bg);
-  border-color: #cbe6d6;
+  border-color: #8ccca8;
 }
 
 .status-strike {
   color: var(--status-strike);
   background-color: var(--status-strike-bg);
-  border-color: #dcdfe4;
+  border-color: #c2c8d0;
 }
 
 .status-amalgamated {
   color: var(--status-amalgamated);
   background-color: var(--status-amalgamated-bg);
-  border-color: #f4d6c2;
+  border-color: #eab38d;
 }
 
 .status-liquidation {
   color: var(--status-liquidation);
   background-color: var(--status-liquidation-bg);
-  border-color: #eeddb8;
+  border-color: #e0bf72;
 }
 
 .result-former {
@@ -1036,10 +1055,11 @@ body {
 }
 
 .site-footer {
-  padding-top: 12px;
-  padding-bottom: 32px;
-  font-size: 13px;
+  padding-top: 20px;
+  padding-bottom: 36px;
+  font-size: 12.5px;
   color: var(--muted);
+  text-align: center;
 }
 
 .site-footer p {
@@ -1090,57 +1110,83 @@ body {
   }
 }
 
-/* Centered landing hero & secondary feature cards */
+/* Minimal centered landing hero — only the search box above the fold */
 .search-form.is-landing {
-  max-width: 720px;
-  margin: 56px auto 18px;
-  padding: 28px 26px 22px;
-  border-color: var(--border);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  max-width: 680px;
+  margin: clamp(120px, 28vh, 260px) auto 0;
+  padding: 0;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.search-form.is-landing .filters-row,
+.search-form.is-landing .advanced-filters {
+  display: none;
 }
 
 .search-form.is-landing .search-input {
-  min-height: 54px;
+  min-height: 60px;
   font-size: 17.5px;
-  padding: 12px 18px;
+  padding: 14px 20px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05);
+}
+
+.search-form.is-landing .search-input:focus-visible {
+  border-color: var(--accent);
 }
 
 .search-form.is-landing .clear-btn {
-  min-height: 54px;
+  min-height: 60px;
   padding: 0 18px;
+  border-radius: 12px;
 }
 
 .landing-shell {
-  max-width: 720px;
+  max-width: 960px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
 }
 
-.landing-desc {
-  margin: 0;
-  text-align: center;
-  font-size: 15px;
-  color: var(--muted);
-}
-
-.examples-row.is-centered {
+.landing-spacer {
+  min-height: clamp(180px, 40vh, 420px);
+  display: flex;
+  align-items: flex-end;
   justify-content: center;
+  padding-bottom: 24px;
+}
+
+.scroll-cue {
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.scroll-cue:hover {
+  color: var(--accent);
 }
 
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin-top: 8px;
+  gap: 14px;
+  padding-top: 24px;
+  padding-bottom: 24px;
 }
 
 .feature-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 18px;
+  padding: 20px;
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1179,10 +1225,100 @@ body {
   color: var(--accent);
 }
 
+/* First-visit disclaimer modal */
+.disclaimer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: rgba(31, 35, 40, 0.55);
+}
+
+.disclaimer-modal {
+  width: 100%;
+  max-width: 440px;
+  padding: 24px 24px 20px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+}
+
+.disclaimer-title {
+  margin: 0 0 8px 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.disclaimer-text {
+  margin: 0 0 20px 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.disclaimer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.disclaimer-btn-primary,
+.disclaimer-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  border-radius: 8px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.disclaimer-btn-primary {
+  color: #ffffff;
+  background-color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.disclaimer-btn-primary:hover {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.disclaimer-btn-secondary {
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.disclaimer-btn-secondary:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.disclaimer-btn-primary:focus-visible,
+.disclaimer-btn-secondary:focus-visible,
+.scroll-cue:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @media (max-width: 720px) {
   .search-form.is-landing {
-    margin: 24px auto 14px;
-    padding: 18px 16px;
+    margin: 96px auto 0;
+  }
+
+  .landing-spacer {
+    min-height: 140px;
   }
 
   .feature-grid {
