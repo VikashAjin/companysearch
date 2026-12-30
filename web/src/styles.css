@@ -841,41 +841,54 @@ body {
 
 .map-grid {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: minmax(280px, 380px) 1fr;
   gap: 20px;
   align-items: start;
 }
 
-.india-map-svg {
+.india-map-wrap {
   width: 100%;
-  max-width: 280px;
-  height: auto;
-  display: block;
+  max-width: 380px;
   margin: 0 auto;
 }
 
-.map-bubble-group {
+.map-loading {
+  margin: 0;
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.india-map-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.map-region.is-inactive {
+  pointer-events: none;
+}
+
+.map-region.is-active {
   cursor: pointer;
   outline: none;
 }
 
-.map-bubble-group:hover circle,
-.map-bubble-group:focus circle {
+.map-region.is-active:hover path,
+.map-region.is-active:focus path {
   stroke: #1f2328;
-  stroke-width: 2.5;
+  stroke-width: 2.6;
 }
 
-.map-abbr {
-  font-size: 9px;
+.map-count-label {
+  font-size: 24px;
   font-weight: 700;
   fill: #ffffff;
-  pointer-events: none;
-}
-
-.map-pct {
-  font-size: 8.5px;
-  font-weight: 600;
-  fill: #ffffff;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 4.5px;
+  stroke-linejoin: round;
   pointer-events: none;
 }
 

@@ -60,8 +60,28 @@ Search over the made-up company dataset by current name, old name, or company nu
 2. Import the repo in Vercel (`vercel.json` is preconfigured for `web/dist` and `api/index.py`).
 3. Verify `/api/health` returns `loaded: true` and `semantic_ready: true` on the live link.
 
-## Out of scope for phase 1
+## Future features (not started yet)
 
+### Search and filtering
 - Autocomplete dropdown
 - Sortable all-records table
 - American/British spelling-variant dictionary
+- Group by specific industry *(requires industry data or derived classification)*
+- Advanced search:
+  - Filter between incorporation dates *(supported by current data)*
+  - Range slider for paid-up capital *(supported by current data)* / market cap *(requires market cap data)*
+  - Multi-select filters for states and statuses *(supported by current data)*
+
+### Site-wide visualisations (preconfigured before deployment)
+- Treemap of all companies sized by paid-up capital (similar to oec.world), coloured by Indian state *(supported by current data)*
+- Geographic state-wise map of India showing each state's share (% of total records) *(supported by current data)*
+
+### Additional company profile info *(mostly requires external data)*
+1. Name of the company *(available)*
+2. Industry it's in *(needs data)*
+3. Location of primary business activity *(current data has state only, no city/address)*
+4. Short business description *(needs data)*
+5. Incorporation date *(available)*
+6. Market capitalisation *(needs data)*
+7. Whether it is listed on a stock exchange *(needs data — CIN prefix `L`/`U` only hints at listed vs. unlisted format)*
+8. Stock price, if listed *(needs live market data)*

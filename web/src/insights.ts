@@ -17,34 +17,128 @@ export const STATE_COLORS: Record<string, string> = {
   Kerala: "#58708a",
 };
 
-// Real lat/lon projected positions inside viewBox 0 0 380 420
-// Projection: lon 68.0..97.5 -> x 20..360, lat 37.2..6.5 -> y 14..404
-const STATE_COORDS: Record<string, { x: number; y: number; abbr: string }> = {
-  Delhi: { x: 126, y: 122, abbr: "DL" },
-  Rajasthan: { x: 87, y: 147, abbr: "RJ" },
-  "Uttar Pradesh": { x: 168, y: 145, abbr: "UP" },
-  Gujarat: { x: 56, y: 199, abbr: "GJ" },
-  "West Bengal": { x: 249, y: 202, abbr: "WB" },
-  Maharashtra: { x: 109, y: 246, abbr: "MH" },
-  Telangana: { x: 146, y: 268, abbr: "TG" },
-  Karnataka: { x: 109, y: 299, abbr: "KA" },
-  "Tamil Nadu": { x: 143, y: 345, abbr: "TN" },
-  Kerala: { x: 114, y: 353, abbr: "KL" },
-};
+let indiaMapSvgPromise: Promise<string> | null = null;
 
-// High-fidelity outline of India in the same lat/lon projection (0..380 x 0..420)
-const INDIA_OUTLINE_PATH =
-  "M121 18 L134 21 L147 28 L156 38 L161 48 L156 61 L160 72 L151 82 L144 92 " +
-  "L154 102 L166 112 L180 120 L199 127 L218 133 L236 138 L244 132 L252 135 " +
-  "L256 146 L269 144 L283 136 L296 126 L310 116 L325 110 L338 114 L349 124 " +
-  "L352 136 L342 146 L332 158 L322 172 L316 186 L312 204 L305 218 L299 208 " +
-  "L295 194 L289 182 L281 184 L276 196 L268 190 L264 176 L278 168 L290 162 " +
-  "L274 162 L256 168 L254 182 L258 198 L256 212 L248 220 L236 220 L224 226 " +
-  "L216 238 L206 248 L194 260 L182 274 L172 288 L162 304 L158 320 L158 338 " +
-  "L156 356 L148 370 L140 384 L132 396 L124 398 L117 386 L111 372 L106 354 " +
-  "L101 334 L94 314 L88 292 L82 270 L76 248 L72 226 L68 208 L60 212 L50 220 " +
-  "L39 224 L30 216 L29 204 L36 196 L28 190 L24 178 L32 170 L46 172 L54 162 " +
-  "L48 148 L56 134 L70 120 L84 106 L94 94 L100 82 L94 70 L98 54 L106 38 L114 26 Z";
+function loadIndiaMapSvg(): Promise<string> {
+  if (!indiaMapSvgPromise) {
+    indiaMapSvgPromise = fetch("/maps/india-states.svg").then((res) => {
+      if (!res.ok) {
+        throw new Error(`Map request failed: ${res.status}`);
+      }
+      return res.text();
+    });
+  }
+  return indiaMapSvgPromise;
+}
+
+function mountIndiaMap(
+  host: HTMLElement,
+  data: InsightsResponse,
+  mapTip: HTMLElement,
+  onFilterState: (state: string) => void,
+): void {
+  host.textContent = "";
+  host.appendChild(el("p", "map-loading", "Loading map…"));
+
+  const stateByName = new Map(data.states.map((s) => [s.state, s]));
+
+  loadIndiaMapSvg()
+    .then((rawSvg) => {
+      if (!host.isConnected) return;
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(rawSvg, "image/svg+xml");
+      const sourceSvg = doc.documentElement;
+      if (sourceSvg.tagName.toLowerCase() !== "svg") {
+        throw new Error("Invalid map SVG");
+      }
+
+      const svg = document.importNode(sourceSvg, true) as unknown as SVGSVGElement;
+      svg.setAttribute("class", "india-map-svg");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "State-wise company distribution map of India");
+
+      const activeGroups: Array<{ group: SVGGElement; count: number }> = [];
+
+      for (const node of Array.from(svg.querySelectorAll("g.map-region"))) {
+        const group = node as SVGGElement;
+        const stateName = group.getAttribute("data-state") || "";
+        const st = stateByName.get(stateName);
+
+        if (!st) {
+          group.classList.add("is-inactive");
+          group.removeAttribute("tabindex");
+          group.removeAttribute("role");
+          group.removeAttribute("aria-label");
+          group.setAttribute("aria-hidden", "true");
+          for (const path of Array.from(group.querySelectorAll("path"))) {
+            path.setAttribute("fill", "#e8ebef");
+            path.setAttribute("stroke", "#ffffff");
+            path.setAttribute("stroke-width", "1");
+          }
+          continue;
+        }
+
+        const fill = STATE_COLORS[st.state] || "#64748b";
+        group.classList.add("is-active");
+        group.setAttribute("role", "button");
+        group.setAttribute("tabindex", "0");
+        group.setAttribute(
+          "aria-label",
+          `${st.state}: ${st.count} companies (${st.percent}%)`,
+        );
+
+        for (const path of Array.from(group.querySelectorAll("path"))) {
+          path.setAttribute("fill", fill);
+          path.setAttribute("stroke", "#ffffff");
+          path.setAttribute("stroke-width", "1.2");
+        }
+
+        const showStateTip = () => {
+          mapTip.textContent = `${st.state} · ${st.count} companies (${st.percent}%) · ${formatCapital(st.total_capital)}`;
+        };
+        group.addEventListener("mouseenter", showStateTip);
+        group.addEventListener("focus", showStateTip);
+        group.addEventListener("click", () => onFilterState(st.state));
+        group.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            onFilterState(st.state);
+          }
+        });
+
+        activeGroups.push({ group, count: st.count });
+      }
+
+      host.textContent = "";
+      host.appendChild(svg);
+
+      const labelLayer = svgEl("g", {
+        class: "map-labels",
+        "pointer-events": "none",
+      });
+      for (const { group, count } of activeGroups) {
+        const bbox = group.getBBox();
+        if (bbox.width <= 0 || bbox.height <= 0) continue;
+        const cx = bbox.x + bbox.width / 2;
+        const cy = bbox.y + bbox.height / 2;
+        const label = svgEl("text", {
+          x: cx.toFixed(1),
+          y: cy.toFixed(1),
+          class: "map-count-label",
+          "text-anchor": "middle",
+          "dominant-baseline": "central",
+        });
+        label.textContent = String(count);
+        labelLayer.appendChild(label);
+      }
+      svg.appendChild(labelLayer);
+    })
+    .catch(() => {
+      if (!host.isConnected) return;
+      host.textContent = "";
+      host.appendChild(el("p", "map-loading", "Unable to load India map."));
+    });
+}
 
 function svgEl<K extends keyof SVGElementTagNameMap>(
   tag: K,
@@ -252,107 +346,16 @@ export function renderInsightsView(
   treeCard.appendChild(legend);
   container.appendChild(treeCard);
 
-  // 2. State-wise geographic overview (schematic India map + percentage table)
+  // 2. State-wise geographic overview (india-map-studio boundaries + percentage table)
   const mapCard = el("section", "viz-card");
   mapCard.appendChild(el("h2", "viz-title", "State-wise distribution"));
 
-  const mapTip = el("div", "viz-tooltip", "Hover a state marker to view its share");
+  const mapTip = el("div", "viz-tooltip", "Hover a state to view its share");
   mapCard.appendChild(mapTip);
 
   const mapGrid = el("div", "map-grid");
-
-  const mapSvg = svgEl("svg", {
-    viewBox: "0 0 380 420",
-    class: "india-map-svg",
-    role: "img",
-    "aria-label": "State-wise distribution map of India",
-  });
-
-  // High-fidelity India geographic silhouette
-  const indiaOutline = svgEl("path", {
-    d: INDIA_OUTLINE_PATH,
-    fill: "#eef0f3",
-    stroke: "#b8c0cc",
-    "stroke-width": "1.6",
-    "stroke-linejoin": "round",
-  });
-  mapSvg.appendChild(indiaOutline);
-
-  // Subtle graticule lines for geographic reference
-  for (const latY of [100, 180, 260, 340]) {
-    mapSvg.appendChild(
-      svgEl("line", {
-        x1: "20",
-        y1: String(latY),
-        x2: "360",
-        y2: String(latY),
-        stroke: "#e3e7ed",
-        "stroke-width": "0.8",
-        "stroke-dasharray": "3 4",
-      }),
-    );
-  }
-
-  const maxPct = Math.max(...data.states.map((s) => s.percent), 1);
-  for (const st of data.states) {
-    const pos = STATE_COORDS[st.state];
-    if (!pos) continue;
-    const radius = 11 + (st.percent / maxPct) * 13;
-    const color = STATE_COLORS[st.state] || "#d96b27";
-
-    const g = svgEl("g", {
-      class: "map-bubble-group",
-      tabindex: "0",
-      role: "button",
-      "aria-label": `${st.state}: ${st.percent}% (${st.count} companies)`,
-    });
-
-    const showStateTip = () => {
-      mapTip.textContent = `${st.state} · ${st.count} companies (${st.percent}%) · ${formatCapital(st.total_capital)}`;
-    };
-    g.addEventListener("mouseenter", showStateTip);
-    g.addEventListener("focus", showStateTip);
-
-    g.appendChild(
-      svgEl("circle", {
-        cx: String(pos.x),
-        cy: String(pos.y),
-        r: radius.toFixed(1),
-        fill: color,
-        "fill-opacity": "0.88",
-        stroke: "#ffffff",
-        "stroke-width": "2",
-      }),
-    );
-
-    const abbr = svgEl("text", {
-      x: String(pos.x),
-      y: (pos.y - 1).toFixed(1),
-      class: "map-abbr",
-      "text-anchor": "middle",
-    });
-    abbr.textContent = pos.abbr;
-    g.appendChild(abbr);
-
-    const pctTxt = svgEl("text", {
-      x: String(pos.x),
-      y: (pos.y + 10).toFixed(1),
-      class: "map-pct",
-      "text-anchor": "middle",
-    });
-    pctTxt.textContent = `${st.percent}%`;
-    g.appendChild(pctTxt);
-
-    g.addEventListener("click", () => onFilterState(st.state));
-    g.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        onFilterState(st.state);
-      }
-    });
-    mapSvg.appendChild(g);
-  }
-  mapGrid.appendChild(mapSvg);
+  const mapHost = el("div", "india-map-wrap");
+  mapGrid.appendChild(mapHost);
 
   // Clean percentage table beside map
   const stateTable = el("table", "mini-table");
@@ -383,6 +386,7 @@ export function renderInsightsView(
 
   mapCard.appendChild(mapGrid);
   container.appendChild(mapCard);
+  mountIndiaMap(mapHost, data, mapTip, onFilterState);
 
   // 3. Industry breakdown
   const indCard = el("section", "viz-card");
