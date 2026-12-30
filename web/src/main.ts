@@ -316,7 +316,7 @@ function buildAdvancedFiltersBox(onApply: () => void): HTMLElement {
     details.open = true;
   }
 
-  const summary = el("summary", "advanced-summary", "More filters (dates, capital range, multi-select)");
+  const summary = el("summary", "advanced-summary", "More filters");
   details.appendChild(summary);
 
   const body = el("div", "advanced-body");
@@ -750,10 +750,22 @@ function renderEmptyHome(): void {
   liveCount.textContent = "";
   resultsContainer.textContent = "";
 
-  const block = el("div", "empty-home");
-  const examples = el("div", "examples-row");
-  examples.appendChild(el("span", "examples-label", "Try"));
+  const form = document.querySelector(".search-form");
+  if (form) form.classList.add("is-landing");
 
+  const landing = el("div", "landing-shell");
+
+  // Short description right beneath the centered search box
+  const desc = el(
+    "p",
+    "landing-desc",
+    "Search 600 Indian companies by name, former name, or CIN.",
+  );
+  landing.appendChild(desc);
+
+  // Example queries
+  const examples = el("div", "examples-row is-centered");
+  examples.appendChild(el("span", "examples-label", "Try"));
   for (const ex of EXAMPLE_QUERIES) {
     const btn = el("button", "example-link", ex.label);
     btn.type = "button";
@@ -766,9 +778,54 @@ function renderEmptyHome(): void {
     });
     examples.appendChild(btn);
   }
+  landing.appendChild(examples);
 
-  block.appendChild(examples);
-  resultsContainer.appendChild(block);
+  // Secondary feature cards
+  const grid = el("div", "feature-grid");
+  const addCard = (
+    title: string,
+    summary: string,
+    cta: string,
+    href: string,
+    accentClass: string,
+  ) => {
+    const card = el("a", `feature-card ${accentClass}`);
+    card.href = href;
+    card.addEventListener("click", (ev) => {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+      ev.preventDefault();
+      navigate(href);
+    });
+    card.appendChild(el("h2", "feature-title", title));
+    card.appendChild(el("p", "feature-desc", summary));
+    card.appendChild(el("span", "feature-cta", `${cta} →`));
+    grid.appendChild(card);
+  };
+
+  addCard(
+    "Capital treemap",
+    "All companies sized by paid-up capital and grouped by state.",
+    "Open treemap",
+    "/insights",
+    "is-treemap",
+  );
+  addCard(
+    "Full ranking",
+    "Sortable table of every record by capital, date, state, or status.",
+    "Browse all records",
+    "/records",
+    "is-ranking",
+  );
+  addCard(
+    "State map",
+    "Geographic share of registered companies across all 10 states.",
+    "View map",
+    "/insights",
+    "is-map",
+  );
+
+  landing.appendChild(grid);
+  resultsContainer.appendChild(landing);
 }
 
 function createDidYouMeanLine(suggestedQuery: string): HTMLElement {
@@ -797,11 +854,13 @@ function renderSearchResults(data: SearchResponse): void {
   if (!resultsContainer || !liveCount) return;
   resultsContainer.textContent = "";
 
+  const formEl = document.querySelector(".search-form");
   if (data.query_type === "empty" && !hasAnyFilter(currentState)) {
     if (data.match_notice) liveCount.textContent = data.match_notice;
     renderEmptyHome();
     return;
   }
+  if (formEl) formEl.classList.remove("is-landing");
 
   if (data.query_type === "too_short" || data.query_type === "generic") {
     liveCount.textContent = "";

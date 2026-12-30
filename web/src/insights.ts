@@ -17,19 +17,34 @@ export const STATE_COLORS: Record<string, string> = {
   Kerala: "#58708a",
 };
 
-// Schematic geographic positions (0..360 x 0..420) for the 10 states
+// Real lat/lon projected positions inside viewBox 0 0 380 420
+// Projection: lon 68.0..97.5 -> x 20..360, lat 37.2..6.5 -> y 14..404
 const STATE_COORDS: Record<string, { x: number; y: number; abbr: string }> = {
-  Delhi: { x: 150, y: 112, abbr: "DL" },
-  Rajasthan: { x: 102, y: 150, abbr: "RJ" },
-  "Uttar Pradesh": { x: 202, y: 142, abbr: "UP" },
-  Gujarat: { x: 78, y: 202, abbr: "GJ" },
-  "West Bengal": { x: 266, y: 196, abbr: "WB" },
-  Maharashtra: { x: 128, y: 244, abbr: "MH" },
-  Telangana: { x: 178, y: 274, abbr: "TG" },
-  Karnataka: { x: 132, y: 318, abbr: "KA" },
-  "Tamil Nadu": { x: 170, y: 364, abbr: "TN" },
-  Kerala: { x: 126, y: 368, abbr: "KL" },
+  Delhi: { x: 126, y: 122, abbr: "DL" },
+  Rajasthan: { x: 87, y: 147, abbr: "RJ" },
+  "Uttar Pradesh": { x: 168, y: 145, abbr: "UP" },
+  Gujarat: { x: 56, y: 199, abbr: "GJ" },
+  "West Bengal": { x: 249, y: 202, abbr: "WB" },
+  Maharashtra: { x: 109, y: 246, abbr: "MH" },
+  Telangana: { x: 146, y: 268, abbr: "TG" },
+  Karnataka: { x: 109, y: 299, abbr: "KA" },
+  "Tamil Nadu": { x: 143, y: 345, abbr: "TN" },
+  Kerala: { x: 114, y: 353, abbr: "KL" },
 };
+
+// High-fidelity outline of India in the same lat/lon projection (0..380 x 0..420)
+const INDIA_OUTLINE_PATH =
+  "M121 18 L134 21 L147 28 L156 38 L161 48 L156 61 L160 72 L151 82 L144 92 " +
+  "L154 102 L166 112 L180 120 L199 127 L218 133 L236 138 L244 132 L252 135 " +
+  "L256 146 L269 144 L283 136 L296 126 L310 116 L325 110 L338 114 L349 124 " +
+  "L352 136 L342 146 L332 158 L322 172 L316 186 L312 204 L305 218 L299 208 " +
+  "L295 194 L289 182 L281 184 L276 196 L268 190 L264 176 L278 168 L290 162 " +
+  "L274 162 L256 168 L254 182 L258 198 L256 212 L248 220 L236 220 L224 226 " +
+  "L216 238 L206 248 L194 260 L182 274 L172 288 L162 304 L158 320 L158 338 " +
+  "L156 356 L148 370 L140 384 L132 396 L124 398 L117 386 L111 372 L106 354 " +
+  "L101 334 L94 314 L88 292 L82 270 L76 248 L72 226 L68 208 L60 212 L50 220 " +
+  "L39 224 L30 216 L29 204 L36 196 L28 190 L24 178 L32 170 L46 172 L54 162 " +
+  "L48 148 L56 134 L70 120 L84 106 L94 94 L100 82 L94 70 L98 54 L106 38 L114 26 Z";
 
 function svgEl<K extends keyof SVGElementTagNameMap>(
   tag: K,
@@ -129,7 +144,7 @@ export function renderInsightsView(
     el(
       "p",
       "viz-subtitle",
-      "Each block represents a company sized by paid-up capital and coloured by state. Hover to inspect or click to open.",
+      "Each block represents a company sized by paid-up capital and coloured by state.",
     ),
   );
 
@@ -240,37 +255,49 @@ export function renderInsightsView(
   // 2. State-wise geographic overview (schematic India map + percentage table)
   const mapCard = el("section", "viz-card");
   mapCard.appendChild(el("h2", "viz-title", "State-wise distribution"));
-  mapCard.appendChild(
-    el(
-      "p",
-      "viz-subtitle",
-      "Share of total records across the 10 states. Click any state to view its companies.",
-    ),
-  );
+
+  const mapTip = el("div", "viz-tooltip", "Hover a state marker to view its share");
+  mapCard.appendChild(mapTip);
 
   const mapGrid = el("div", "map-grid");
 
   const mapSvg = svgEl("svg", {
-    viewBox: "0 0 360 420",
+    viewBox: "0 0 380 420",
     class: "india-map-svg",
     role: "img",
     "aria-label": "State-wise distribution map of India",
   });
 
-  // Simplified, clean India outline silhouette
+  // High-fidelity India geographic silhouette
   const indiaOutline = svgEl("path", {
-    d: "M154 22 L176 34 L190 58 L178 76 L202 98 L224 114 L256 130 L282 138 L302 128 L314 146 L296 172 L288 206 L252 214 L232 232 L222 256 L206 286 L192 318 L184 356 L168 394 L148 396 L128 368 L112 332 L98 292 L88 250 L62 222 L48 196 L64 176 L88 164 L96 132 L120 100 L132 66 L142 36 Z",
-    fill: "#f1f3f5",
-    stroke: "#cfd5dd",
-    "stroke-width": "1.5",
+    d: INDIA_OUTLINE_PATH,
+    fill: "#eef0f3",
+    stroke: "#b8c0cc",
+    "stroke-width": "1.6",
+    "stroke-linejoin": "round",
   });
   mapSvg.appendChild(indiaOutline);
+
+  // Subtle graticule lines for geographic reference
+  for (const latY of [100, 180, 260, 340]) {
+    mapSvg.appendChild(
+      svgEl("line", {
+        x1: "20",
+        y1: String(latY),
+        x2: "360",
+        y2: String(latY),
+        stroke: "#e3e7ed",
+        "stroke-width": "0.8",
+        "stroke-dasharray": "3 4",
+      }),
+    );
+  }
 
   const maxPct = Math.max(...data.states.map((s) => s.percent), 1);
   for (const st of data.states) {
     const pos = STATE_COORDS[st.state];
     if (!pos) continue;
-    const radius = 12 + (st.percent / maxPct) * 14;
+    const radius = 11 + (st.percent / maxPct) * 13;
     const color = STATE_COLORS[st.state] || "#d96b27";
 
     const g = svgEl("g", {
@@ -280,13 +307,19 @@ export function renderInsightsView(
       "aria-label": `${st.state}: ${st.percent}% (${st.count} companies)`,
     });
 
+    const showStateTip = () => {
+      mapTip.textContent = `${st.state} · ${st.count} companies (${st.percent}%) · ${formatCapital(st.total_capital)}`;
+    };
+    g.addEventListener("mouseenter", showStateTip);
+    g.addEventListener("focus", showStateTip);
+
     g.appendChild(
       svgEl("circle", {
         cx: String(pos.x),
         cy: String(pos.y),
         r: radius.toFixed(1),
         fill: color,
-        "fill-opacity": "0.86",
+        "fill-opacity": "0.88",
         stroke: "#ffffff",
         "stroke-width": "2",
       }),
