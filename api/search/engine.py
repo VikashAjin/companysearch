@@ -1,17 +1,16 @@
 """Search engine combining number lookup, typo correction, BM25, and semantic matching.
 
-Follows Revision 2 pipeline strictly:
-  1. Company number lookup (exact -> partial -> close with O/0, I/1)
-  2. Typo correction (Damerau-Levenshtein + adjacent join)
-  3. BM25 keyword ranking (current name 1.0, old name 0.9; never mixed)
-  4. Semantic matching (ChromaDB, strictly in separate `related` list)
-  5. Tiered ranking with Active-first / A-Z / newer-incorporation tie-breaks
+Also powers:
+  - Autocomplete suggestions (`suggest`)
+  - Advanced filtering (multi-select states/statuses, industry, date range, capital range)
+  - Sortable all-records listing (`get_records`)
+  - Site-wide visual insights (`get_insights`: treemap, state share, industry summary)
 """
 
 from __future__ import annotations
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +19,7 @@ from api.search.normalise import (
     OPTIONAL_WORDS,
     clean_company_number,
     compact_text,
+    infer_industry,
     is_company_number_query,
     normalise_number_confusables,
     normalise_text,
@@ -37,6 +37,15 @@ STATUS_RANK = {
     "Under Liquidation": 1,
     "Amalgamated": 2,
     "Strike Off": 3,
+}
+SORTABLE_FIELDS = {
+    "name",
+    "company_number",
+    "state",
+    "status",
+    "industry",
+    "incorporated",
+    "paid_up_capital_inr",
 }
 
 
@@ -64,8 +73,9 @@ class CompanySearchEngine:
             norm_old = raw.get("norm_old_name") or normalise_text(old_name)
             name_no_suffix = raw.get("name_no_suffix") or strip_legal_suffix(name)
             old_no_suffix = raw.get("old_name_no_suffix") or strip_legal_suffix(old_name)
-            name_tokens = raw.get("name_tokens") or tokenise(name, drop_optional=True)
-            old_tokens = raw.get("old_name_tokens") or tokenise(old_name, drop_optional=True)
+            name_tokens = tokenise(name, drop_optional=True)
+            old_tokens = tokenise(old_name, drop_optional=True)
+            industry = str(raw.get("industry") or infer_industry(name))
 
             rec = {
                 "company_number": cin,
@@ -74,8 +84,11 @@ class CompanySearchEngine:
                 "state": str(raw["state"]).strip(),
                 "incorporated": str(raw["incorporated"]).strip(),
                 "status": str(raw["status"]).strip(),
+                "industry": industry,
                 "paid_up_capital_inr": int(raw["paid_up_capital_inr"]),
-                "paid_up_capital_adjusted_inr": int(raw.get("paid_up_capital_adjusted_inr", raw["paid_up_capital_inr"])),
+                "paid_up_capital_adjusted_inr": int(
+                    raw.get("paid_up_capital_adjusted_inr", raw["paid_up_capital_inr"])
+                ),
                 "inflation_base_year": int(raw.get("inflation_base_year", 2025)),
                 "slug": raw.get("slug") or slugify_company_name(name),
                 "norm_name": norm_name,
@@ -100,7 +113,27 @@ class CompanySearchEngine:
 
         self.states: list[str] = sorted({r["state"] for r in self.records})
         self.statuses: list[str] = sorted({r["status"] for r in self.records})
-        self.vocab: dict[str, int] = dict(vocab) if vocab is not None else dict(computed_vocab)
+        self.industries: list[str] = sorted({r["industry"] for r in self.records})
+
+        if self.records:
+            dates = [r["incorporated"] for r in self.records]
+            caps = [r["paid_up_capital_inr"] for r in self.records]
+            self.bounds: dict[str, Any] = {
+                "min_date": min(dates),
+                "max_date": max(dates),
+                "min_capital": min(caps),
+                "max_capital": max(caps),
+            }
+        else:
+            self.bounds = {
+                "min_date": "",
+                "max_date": "",
+                "min_capital": 0,
+                "max_capital": 0,
+            }
+
+        # Always compute canonical vocab so spelling variants stay aligned
+        self.vocab: dict[str, int] = dict(computed_vocab)
         self.vocab_words: list[str] = list(self.vocab.keys())
 
         self.bm25_name = BM25Index(current_docs, k1=1.2, b=0.3)
@@ -143,6 +176,7 @@ class CompanySearchEngine:
             "state": rec["state"],
             "incorporated": rec["incorporated"],
             "status": rec["status"],
+            "industry": rec["industry"],
             "paid_up_capital_inr": rec["paid_up_capital_inr"],
             "paid_up_capital_adjusted_inr": rec["paid_up_capital_adjusted_inr"],
             "inflation_base_year": rec["inflation_base_year"],
@@ -162,22 +196,68 @@ class CompanySearchEngine:
         return out
 
     @staticmethod
-    def _matches_filters(rec: dict[str, Any], state: str | None, status: str | None) -> bool:
-        if state and rec["state"] != state:
+    def _matches_filters(
+        rec: dict[str, Any],
+        *,
+        states: set[str] | None = None,
+        statuses: set[str] | None = None,
+        industry: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        cap_min: int | None = None,
+        cap_max: int | None = None,
+    ) -> bool:
+        if states and rec["state"] not in states:
             return False
-        if status and rec["status"] != status:
+        if statuses and rec["status"] not in statuses:
+            return False
+        if industry and rec["industry"] != industry:
+            return False
+        if date_from and rec["incorporated"] < date_from:
+            return False
+        if date_to and rec["incorporated"] > date_to:
+            return False
+        if cap_min is not None and rec["paid_up_capital_inr"] < cap_min:
+            return False
+        if cap_max is not None and rec["paid_up_capital_inr"] > cap_max:
             return False
         return True
 
     @staticmethod
+    def _has_any_filter(
+        states: set[str] | None,
+        statuses: set[str] | None,
+        industry: str | None,
+        date_from: str | None,
+        date_to: str | None,
+        cap_min: int | None,
+        cap_max: int | None,
+    ) -> bool:
+        return bool(
+            states
+            or statuses
+            or industry
+            or date_from
+            or date_to
+            or cap_min is not None
+            or cap_max is not None
+        )
+
+    @staticmethod
     def _tie_key(rec: dict[str, Any]) -> tuple[int, str, int]:
-        # Active first, name A-Z, newer incorporation first
         status_order = STATUS_RANK.get(rec["status"], 99)
         name_order = rec["norm_name"]
-        # YYYY-MM-DD converts cleanly to negative int for descending sort
         date_str = rec["incorporated"].replace("-", "")
         date_order = -int(date_str) if date_str.isdigit() else 0
         return (status_order, name_order, date_order)
+
+    def _base_meta(self) -> dict[str, Any]:
+        return {
+            "states": self.states,
+            "statuses": self.statuses,
+            "industries": self.industries,
+            "bounds": self.bounds,
+        }
 
     def get_company(self, cin: str) -> dict[str, Any] | None:
         cleaned = clean_company_number(cin)
@@ -196,12 +276,186 @@ class CompanySearchEngine:
             "same_name_companies": same_name,
         }
 
+    def suggest(self, raw_query: str, limit: int = 6) -> list[dict[str, Any]]:
+        """Fast lexical-only autocomplete suggestions."""
+        sanitized, _ = sanitize_query(raw_query)
+        if len(sanitized.strip()) < 2:
+            return []
+        res = self.search(raw_query=sanitized, page=1, skip_semantic=True)
+        suggestions: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+        for item in res["results"]:
+            key = f"{item['company_number']}"
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            suggestions.append(
+                {
+                    "company_number": item["company_number"],
+                    "name": item["name"],
+                    "old_name": item["old_name"],
+                    "state": item["state"],
+                    "status": item["status"],
+                    "slug": item["slug"],
+                    "matched_field": item.get("matched_field"),
+                }
+            )
+            if len(suggestions) >= limit:
+                break
+        return suggestions
+
+    def get_records(
+        self,
+        *,
+        raw_query: str = "",
+        states: set[str] | None = None,
+        statuses: set[str] | None = None,
+        industry: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        cap_min: int | None = None,
+        cap_max: int | None = None,
+        sort_by: str = "name",
+        sort_dir: str = "asc",
+    ) -> dict[str, Any]:
+        """Return all matching records sorted by the chosen column."""
+        if raw_query.strip():
+            search_res = self.search(
+                raw_query=raw_query,
+                states=states,
+                statuses=statuses,
+                industry=industry,
+                date_from=date_from,
+                date_to=date_to,
+                cap_min=cap_min,
+                cap_max=cap_max,
+                page=1,
+                page_size=len(self.records) or 1000,
+                skip_semantic=True,
+            )
+            rows = search_res["results"]
+        else:
+            rows = [
+                self._public_record(r)
+                for r in self.records
+                if self._matches_filters(
+                    r,
+                    states=states,
+                    statuses=statuses,
+                    industry=industry,
+                    date_from=date_from,
+                    date_to=date_to,
+                    cap_min=cap_min,
+                    cap_max=cap_max,
+                )
+            ]
+
+        field = sort_by if sort_by in SORTABLE_FIELDS else "name"
+        reverse = sort_dir.lower() == "desc"
+
+        def sort_key(row: dict[str, Any]) -> Any:
+            val = row.get(field)
+            if field == "paid_up_capital_inr":
+                return int(val or 0)
+            return str(val or "").lower()
+
+        rows.sort(key=sort_key, reverse=reverse)
+
+        return {
+            "total": len(rows),
+            "sort_by": field,
+            "sort_dir": "desc" if reverse else "asc",
+            "records": rows,
+            **self._base_meta(),
+        }
+
+    def get_insights(self) -> dict[str, Any]:
+        """Pre-aggregated summaries for the treemap, state map, and industry breakdown."""
+        total = len(self.records)
+        state_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        industry_counts: Counter[str] = Counter()
+        industry_cap: Counter[int] = Counter()
+        industry_cap_map: dict[str, int] = defaultdict(int)
+        total_capital = 0
+
+        for rec in self.records:
+            state_groups[rec["state"]].append(rec)
+            industry_counts[rec["industry"]] += 1
+            industry_cap_map[rec["industry"]] += rec["paid_up_capital_inr"]
+            total_capital += rec["paid_up_capital_inr"]
+
+        states_summary: list[dict[str, Any]] = []
+        treemap_states: list[dict[str, Any]] = []
+        for st in sorted(state_groups.keys()):
+            items = state_groups[st]
+            st_cap = sum(r["paid_up_capital_inr"] for r in items)
+            active_count = sum(1 for r in items if r["status"] == "Active")
+            pct = round((len(items) / total) * 100.0, 1) if total > 0 else 0.0
+            states_summary.append(
+                {
+                    "state": st,
+                    "count": len(items),
+                    "percent": pct,
+                    "active_count": active_count,
+                    "total_capital": st_cap,
+                }
+            )
+            sorted_items = sorted(items, key=lambda r: r["paid_up_capital_inr"], reverse=True)
+            treemap_states.append(
+                {
+                    "state": st,
+                    "count": len(items),
+                    "total_capital": st_cap,
+                    "companies": [
+                        {
+                            "company_number": r["company_number"],
+                            "name": r["name"],
+                            "slug": r["slug"],
+                            "status": r["status"],
+                            "industry": r["industry"],
+                            "paid_up_capital_inr": r["paid_up_capital_inr"],
+                        }
+                        for r in sorted_items
+                    ],
+                }
+            )
+
+        states_summary.sort(key=lambda s: s["count"], reverse=True)
+        treemap_states.sort(key=lambda s: s["total_capital"], reverse=True)
+
+        industries_summary = [
+            {
+                "industry": ind,
+                "count": cnt,
+                "percent": round((cnt / total) * 100.0, 1) if total > 0 else 0.0,
+                "total_capital": industry_cap_map[ind],
+            }
+            for ind, cnt in industry_counts.most_common()
+        ]
+        del industry_cap
+
+        return {
+            "total_records": total,
+            "total_capital": total_capital,
+            "states": states_summary,
+            "industries": industries_summary,
+            "treemap": treemap_states,
+            "bounds": self.bounds,
+        }
+
     def _search_number(
         self,
         raw_query: str,
-        state: str | None,
-        status: str | None,
+        *,
+        states: set[str] | None,
+        statuses: set[str] | None,
+        industry: str | None,
+        date_from: str | None,
+        date_to: str | None,
+        cap_min: int | None,
+        cap_max: int | None,
         page: int,
+        page_size: int,
     ) -> dict[str, Any]:
         cleaned = clean_company_number(raw_query)
         confusable = normalise_number_confusables(cleaned)
@@ -228,11 +482,24 @@ class CompanySearchEngine:
 
         all_hits.sort(key=lambda item: (item[0], item[1], self._tie_key(item[2])))
 
-        filtered_hits = [h for h in all_hits if self._matches_filters(h[2], state, status)]
+        filtered_hits = [
+            h
+            for h in all_hits
+            if self._matches_filters(
+                h[2],
+                states=states,
+                statuses=statuses,
+                industry=industry,
+                date_from=date_from,
+                date_to=date_to,
+                cap_min=cap_min,
+                cap_max=cap_max,
+            )
+        ]
         hidden = len(all_hits) - len(filtered_hits)
 
-        start = (page - 1) * PAGE_SIZE
-        end = start + PAGE_SIZE
+        start = (page - 1) * page_size
+        end = start + page_size
         page_hits = filtered_hits[start:end]
 
         results = [
@@ -246,7 +513,6 @@ class CompanySearchEngine:
             for _, _, rec, reason, is_close in page_hits
         ]
 
-        # Only redirect on true exact CIN match (no O/I confusion) when filters don't hide it
         redirect_url = None
         if exact_redirect and filtered_hits and filtered_hits[0][0] == 1 and not filtered_hits[0][4]:
             redirect_url = f"/company/{filtered_hits[0][2]['slug']}/{filtered_hits[0][2]['company_number']}"
@@ -263,20 +529,39 @@ class CompanySearchEngine:
             "match_notice": None,
             "page": page,
             "has_more": end < len(filtered_hits),
-            "states": self.states,
-            "statuses": self.statuses,
+            **self._base_meta(),
         }
 
     def _list_filtered(
         self,
-        state: str | None,
-        status: str | None,
+        *,
+        states: set[str] | None,
+        statuses: set[str] | None,
+        industry: str | None,
+        date_from: str | None,
+        date_to: str | None,
+        cap_min: int | None,
+        cap_max: int | None,
         page: int,
+        page_size: int,
     ) -> dict[str, Any]:
-        matches = [r for r in self.records if self._matches_filters(r, state, status)]
+        matches = [
+            r
+            for r in self.records
+            if self._matches_filters(
+                r,
+                states=states,
+                statuses=statuses,
+                industry=industry,
+                date_from=date_from,
+                date_to=date_to,
+                cap_min=cap_min,
+                cap_max=cap_max,
+            )
+        ]
         matches.sort(key=lambda r: (r["norm_name"], r["company_number"]))
-        start = (page - 1) * PAGE_SIZE
-        end = start + PAGE_SIZE
+        start = (page - 1) * page_size
+        end = start + page_size
         page_items = [self._public_record(r) for r in matches[start:end]]
         return {
             "query": "",
@@ -290,8 +575,7 @@ class CompanySearchEngine:
             "match_notice": None,
             "page": page,
             "has_more": end < len(matches),
-            "states": self.states,
-            "statuses": self.statuses,
+            **self._base_meta(),
         }
 
     def _eval_field(
@@ -305,11 +589,6 @@ class CompanySearchEngine:
         corrected: list[CorrectedToken],
         did_correct: bool,
     ) -> tuple[float, float, int, str, list[str]] | None:
-        """Evaluate a single field ('name' or 'old_name') against the query.
-
-        Returns (tier, neg_bm25, extra_words, reason, highlight_terms) or None.
-        Never mixes tokens from current name and old name.
-        """
         if field == "name":
             norm_val = rec["norm_name"]
             no_suffix_val = rec["name_no_suffix"]
@@ -346,7 +625,6 @@ class CompanySearchEngine:
 
         extra_words = max(0, len(doc_tokens) - len(resolved_terms))
 
-        # Determine ranking tier per Revision 2 section 6
         if raw_norm == norm_val:
             tier = 1.0 + field_offset
             reason = f"Exact {label_prefix}"
@@ -374,15 +652,46 @@ class CompanySearchEngine:
         raw_query: str = "",
         state: str | None = None,
         status: str | None = None,
+        *,
+        states: set[str] | None = None,
+        statuses: set[str] | None = None,
+        industry: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        cap_min: int | None = None,
+        cap_max: int | None = None,
         page: int = 1,
+        page_size: int = PAGE_SIZE,
+        skip_semantic: bool = False,
     ) -> dict[str, Any]:
         page = max(1, page)
+        eff_states = set(states) if states else set()
+        if state:
+            eff_states.add(state)
+        eff_statuses = set(statuses) if statuses else set()
+        if status:
+            eff_statuses.add(status)
+        state_filter = eff_states or None
+        status_filter = eff_statuses or None
+        any_filter = self._has_any_filter(
+            state_filter, status_filter, industry, date_from, date_to, cap_min, cap_max
+        )
+
         sanitized, was_truncated = sanitize_query(raw_query)
 
-        # Empty query handling
         if not sanitized:
-            if state or status:
-                return self._list_filtered(state, status, page)
+            if any_filter:
+                return self._list_filtered(
+                    states=state_filter,
+                    statuses=status_filter,
+                    industry=industry,
+                    date_from=date_from,
+                    date_to=date_to,
+                    cap_min=cap_min,
+                    cap_max=cap_max,
+                    page=page,
+                    page_size=page_size,
+                )
             return {
                 "query": "",
                 "query_type": "empty",
@@ -395,11 +704,9 @@ class CompanySearchEngine:
                 "match_notice": None,
                 "page": 1,
                 "has_more": False,
-                "states": self.states,
-                "statuses": self.statuses,
+                **self._base_meta(),
             }
 
-        # Spaces or symbols only after normalising
         norm_q = normalise_text(sanitized)
         if not norm_q:
             return {
@@ -414,11 +721,9 @@ class CompanySearchEngine:
                 "match_notice": "Try letters, words, or a company number.",
                 "page": 1,
                 "has_more": False,
-                "states": self.states,
-                "statuses": self.statuses,
+                **self._base_meta(),
             }
 
-        # Too short check (1 character)
         if len(norm_q) < 2 and not is_company_number_query(sanitized):
             return {
                 "query": sanitized,
@@ -432,18 +737,26 @@ class CompanySearchEngine:
                 "match_notice": "Type at least 2 characters.",
                 "page": 1,
                 "has_more": False,
-                "states": self.states,
-                "statuses": self.statuses,
+                **self._base_meta(),
             }
 
-        # Step 1: company number lookup (never goes through BM25 or semantic)
         if is_company_number_query(sanitized):
-            resp = self._search_number(sanitized, state, status, page)
+            resp = self._search_number(
+                sanitized,
+                states=state_filter,
+                statuses=status_filter,
+                industry=industry,
+                date_from=date_from,
+                date_to=date_to,
+                cap_min=cap_min,
+                cap_max=cap_max,
+                page=page,
+                page_size=page_size,
+            )
             if was_truncated:
                 resp["match_notice"] = "Search shortened to 150 characters and 10 words."
             return resp
 
-        # Generic/optional words only (e.g. "private limited")
         all_tokens = norm_q.split(" ")
         core_tokens = [t for t in all_tokens if t not in OPTIONAL_WORDS]
         if not core_tokens:
@@ -459,11 +772,9 @@ class CompanySearchEngine:
                 "match_notice": "Add a distinctive word from the company name.",
                 "page": 1,
                 "has_more": False,
-                "states": self.states,
-                "statuses": self.statuses,
+                **self._base_meta(),
             }
 
-        # Step 2: typo correction
         corrected, did_correct = correct_tokens(core_tokens, self.vocab, self.vocab_words)
         corrected_query: str | None = None
         if did_correct and not any(c.match_type == "unmatched" for c in corrected):
@@ -472,7 +783,6 @@ class CompanySearchEngine:
         raw_no_suffix = " ".join(core_tokens)
         raw_compact = "".join(core_tokens)
 
-        # Step 3: BM25 on current name and old name separately
         all_hits: list[tuple[float, float, int, tuple[int, str, int], dict[str, Any], str, str, list[str]]] = []
 
         for idx, rec in enumerate(self.records):
@@ -497,11 +807,24 @@ class CompanySearchEngine:
                 )
 
         all_hits.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
-        filtered_hits = [h for h in all_hits if self._matches_filters(h[4], state, status)]
+        filtered_hits = [
+            h
+            for h in all_hits
+            if self._matches_filters(
+                h[4],
+                states=state_filter,
+                statuses=status_filter,
+                industry=industry,
+                date_from=date_from,
+                date_to=date_to,
+                cap_min=cap_min,
+                cap_max=cap_max,
+            )
+        ]
         hidden = len(all_hits) - len(filtered_hits)
 
-        start = (page - 1) * PAGE_SIZE
-        end = start + PAGE_SIZE
+        start = (page - 1) * page_size
+        end = start + page_size
         page_hits = filtered_hits[start:end]
 
         results = [
@@ -514,29 +837,42 @@ class CompanySearchEngine:
             for h in page_hits
         ]
 
-        # Step 4: semantic matching (strictly separate `related` list)
-        direct_cins = {h[4]["company_number"] for h in filtered_hits}
-        semantic_query = corrected_query or sanitized
-        related_raw = self.semantic.search(
-            query=semantic_query,
-            state=state,
-            status=status,
-            exclude_cins=direct_cins,
-            limit=6,
-        )
         related: list[dict[str, Any]] = []
-        for hit in related_raw:
-            rec = self.by_cin.get(hit["company_number"])
-            if rec is None:
-                continue
-            related.append(
-                self._public_record(
-                    rec,
-                    matched_field=hit["matched_field"],
-                    match_reason="Related by meaning",
-                    similarity=hit["similarity"],
-                )
+        if not skip_semantic and self.semantic.ready:
+            direct_cins = {h[4]["company_number"] for h in filtered_hits}
+            semantic_query = corrected_query or sanitized
+            single_state = next(iter(state_filter)) if state_filter and len(state_filter) == 1 else None
+            single_status = next(iter(status_filter)) if status_filter and len(status_filter) == 1 else None
+            related_raw = self.semantic.search(
+                query=semantic_query,
+                state=single_state,
+                status=single_status,
+                exclude_cins=direct_cins,
+                limit=6,
             )
+            for hit in related_raw:
+                rec = self.by_cin.get(hit["company_number"])
+                if rec is None:
+                    continue
+                if not self._matches_filters(
+                    rec,
+                    states=state_filter,
+                    statuses=status_filter,
+                    industry=industry,
+                    date_from=date_from,
+                    date_to=date_to,
+                    cap_min=cap_min,
+                    cap_max=cap_max,
+                ):
+                    continue
+                related.append(
+                    self._public_record(
+                        rec,
+                        matched_field=hit["matched_field"],
+                        match_reason="Related by meaning",
+                        similarity=hit["similarity"],
+                    )
+                )
 
         match_notice = "Search shortened to 150 characters and 10 words." if was_truncated else None
 
@@ -552,6 +888,5 @@ class CompanySearchEngine:
             "match_notice": match_notice,
             "page": page,
             "has_more": end < len(filtered_hits),
-            "states": self.states,
-            "statuses": self.statuses,
+            **self._base_meta(),
         }

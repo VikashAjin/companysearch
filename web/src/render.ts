@@ -235,6 +235,7 @@ export function createCompanyRow(
   cinGroup.appendChild(createCopyButton(company.company_number, "Copy"));
   meta.appendChild(cinGroup);
 
+  meta.appendChild(el("span", "meta-item", company.industry));
   meta.appendChild(el("span", "meta-item", company.state));
   meta.appendChild(el("span", "meta-item tabular", formatDate(company.incorporated)));
   meta.appendChild(el("span", "meta-item tabular", formatCapital(company.paid_up_capital_inr)));

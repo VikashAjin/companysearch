@@ -1,4 +1,4 @@
-"""Text normalisation, tokenisation, and company number helpers.
+"""Text normalisation, spelling variants, industry inference, and CIN helpers.
 
 Shared between build-time indexing and runtime search so data and queries
 follow identical rules.
@@ -18,6 +18,56 @@ _ABBREV_MAP: dict[str, str] = {
     "pvt": "private",
     "ltd": "limited",
 }
+
+# American / British and common spelling variants normalised identically
+# for both indexed company names and incoming search queries.
+SPELLING_VARIANTS: dict[str, str] = {
+    "center": "centre",
+    "centers": "centres",
+    "organization": "organisation",
+    "organizations": "organisations",
+    "color": "colour",
+    "colors": "colours",
+    "flavor": "flavour",
+    "harbor": "harbour",
+    "harborly": "harbourly",
+    "fiber": "fibre",
+    "modeling": "modelling",
+    "catalog": "catalogue",
+    "defense": "defence",
+    "program": "programme",
+    "aluminum": "aluminium",
+    "analyzer": "analyser",
+    "favor": "favour",
+    "labor": "labour",
+    "honor": "honour",
+    "realize": "realise",
+    "authorize": "authorise",
+    "capitalize": "capitalise",
+    "logistic": "logistics",
+    "textile": "textiles",
+    "chemical": "chemicals",
+    "electrical": "electricals",
+    "steel": "steels",
+    "food": "foods",
+}
+
+# Deterministic industry mapping derived strictly from sector keywords
+# present in the company names dataset.
+_INDUSTRY_KEYWORDS: list[tuple[str, str]] = [
+    ("agro", "Agro"),
+    ("chemicals", "Chemicals"),
+    ("electricals", "Electricals"),
+    ("foods", "Foods"),
+    ("healthcare", "Healthcare"),
+    ("infra", "Infra"),
+    ("logistics", "Logistics"),
+    ("packaging", "Packaging"),
+    ("software", "Software"),
+    ("steels", "Steels"),
+    ("textiles", "Textiles"),
+    ("trading", "Trading"),
+]
 
 _PUNCT_RE = re.compile(r"[^\w\s]", flags=re.UNICODE)
 _SPACE_RE = re.compile(r"\s+")
@@ -58,7 +108,7 @@ def normalise_text(text: str) -> str:
     1. Lowercase and strip accents.
     2. Turn '&' into 'and'.
     3. Turn punctuation into spaces and collapse repeated spaces.
-    4. Turn 'pvt' into 'private' and 'ltd' into 'limited'.
+    4. Expand 'pvt'/'ltd' and canonicalise spelling variants.
     """
     if not text:
         return ""
@@ -70,8 +120,22 @@ def normalise_text(text: str) -> str:
     if not value:
         return ""
 
-    tokens = [_ABBREV_MAP.get(tok, tok) for tok in value.split(" ")]
+    tokens = []
+    for tok in value.split(" "):
+        tok = _ABBREV_MAP.get(tok, tok)
+        tok = SPELLING_VARIANTS.get(tok, tok)
+        tokens.append(tok)
     return " ".join(tokens)
+
+
+def infer_industry(name: str) -> str:
+    """Derive sector label from sector words actually present in the company name."""
+    norm = normalise_text(name)
+    token_set = set(norm.split(" ")) if norm else set()
+    for keyword, label in _INDUSTRY_KEYWORDS:
+        if keyword in token_set:
+            return label
+    return "Other"
 
 
 def tokenise(text: str, drop_optional: bool = False) -> list[str]:
@@ -112,11 +176,7 @@ def is_company_number_query(raw: str) -> bool:
 
 
 def normalise_number_confusables(cleaned: str) -> str:
-    """Map O->0 and I->1 in digit positions of a CIN-shaped string.
-
-    Standard Indian CIN format: [U/L] + 5 digits + 2 letters + 4 digits + 3 letters + 6 digits.
-    For shorter or digit-only inputs, map O->0 and I->1 everywhere.
-    """
+    """Map O->0 and I->1 in digit positions of a CIN-shaped string."""
     if not cleaned:
         return ""
     if cleaned.isdigit():
@@ -124,7 +184,6 @@ def normalise_number_confusables(cleaned: str) -> str:
 
     chars = list(cleaned.upper())
     n = len(chars)
-    # Full or near-full CIN starting with U/L
     if n >= 2 and chars[0] in ("U", "L"):
         digit_indices = set(range(1, min(6, n))) | set(range(8, min(12, n))) | set(range(15, min(21, n)))
         for idx in digit_indices:

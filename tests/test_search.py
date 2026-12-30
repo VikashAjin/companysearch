@@ -249,3 +249,45 @@ def test_filters_and_hidden_count(engine: CompanySearchEngine) -> None:
     hiding_all = engine.search("devgiri agro", state="Delhi", status="Active")
     assert hiding_all["total"] == 0
     assert hiding_all["hidden_by_filters"] >= 2
+
+
+def test_spelling_variants_normalise() -> None:
+    assert normalise_text("Tech Center") == normalise_text("Tech Centre")
+    assert normalise_text("Harborly Logistics") == normalise_text("Harbourly Logistics")
+    assert normalise_text("Global Organization") == normalise_text("Global Organisation")
+
+
+def test_autocomplete_suggest(engine: CompanySearchEngine) -> None:
+    items = engine.suggest("cha", limit=6)
+    assert len(items) >= 1
+    assert len(items) <= 6
+    assert any("Chandika" in item["name"] for item in items)
+
+
+def test_advanced_filters_and_industry(engine: CompanySearchEngine) -> None:
+    multi_state = engine.search("", states={"Delhi", "Maharashtra"})
+    assert multi_state["total"] >= 1
+    assert all(r["state"] in {"Delhi", "Maharashtra"} for r in multi_state["results"])
+
+    ind = engine.search("", industry="Steels")
+    assert ind["total"] >= 1
+    assert all(r["industry"] == "Steels" for r in ind["results"])
+
+    dated = engine.search("", date_from="2020-01-01", date_to="2024-12-31")
+    assert all("2020-01-01" <= r["incorporated"] <= "2024-12-31" for r in dated["results"])
+
+    capped = engine.search("", cap_min=1_000_000, cap_max=20_000_000)
+    assert all(1_000_000 <= r["paid_up_capital_inr"] <= 20_000_000 for r in capped["results"])
+
+
+def test_sortable_records_and_insights(engine: CompanySearchEngine) -> None:
+    recs_desc = engine.get_records(sort_by="paid_up_capital_inr", sort_dir="desc")
+    assert recs_desc["total"] == len(engine.records)
+    caps = [r["paid_up_capital_inr"] for r in recs_desc["records"]]
+    assert caps == sorted(caps, reverse=True)
+
+    insights = engine.get_insights()
+    assert insights["total_records"] == len(engine.records)
+    assert sum(s["count"] for s in insights["states"]) == len(engine.records)
+    assert len(insights["treemap"]) == len(engine.states)
+    assert len(insights["industries"]) >= 1
