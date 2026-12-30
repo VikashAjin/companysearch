@@ -1262,6 +1262,26 @@ async function renderCompanyView(cin: string, backQuery: string): Promise<void> 
   }
 }
 
+const STATUS_DESCRIPTIONS: Record<string, string> = {
+  Active: "Currently registered and operating; allowed to conduct business normally.",
+  "Strike Off": "Removed from the official register of companies and no longer legally active.",
+  Amalgamated: "Merged with another company to form a combined legal entity.",
+  "Under Liquidation": "In the process of winding up its affairs, selling assets, and settling debts.",
+};
+
+const CIN_TOOLTIP =
+  "Corporate Identity Number — a unique 21-character identifier assigned to every registered Indian company.";
+const PUC_TOOLTIP =
+  "Paid-up Capital (PUC) — total amount of money received from shareholders in exchange for issued shares.";
+
+function attachProfileTooltip(node: HTMLElement, text: string, align: "left" | "right" = "left"): void {
+  node.classList.add("has-tooltip");
+  if (align === "right") node.classList.add("tooltip-right");
+  node.setAttribute("data-tooltip", text);
+  node.removeAttribute("title");
+  if (!node.hasAttribute("tabindex")) node.setAttribute("tabindex", "0");
+}
+
 function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): void {
   const { company, same_name_companies: others } = data;
   document.title = `${company.name} — Company search`;
@@ -1269,7 +1289,12 @@ function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): vo
   const header = el("header", "detail-card detail-header");
   const titleRow = el("div", "detail-title-row");
   titleRow.appendChild(el("h1", "detail-title", company.name));
-  titleRow.appendChild(createStatusIndicator(company.status));
+  const statusBadge = createStatusIndicator(company.status);
+  const statusTip = STATUS_DESCRIPTIONS[company.status];
+  if (statusTip) {
+    attachProfileTooltip(statusBadge, statusTip, "right");
+  }
+  titleRow.appendChild(statusBadge);
   header.appendChild(titleRow);
 
   if (company.old_name) {
@@ -1279,11 +1304,19 @@ function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): vo
 
   const dl = el("dl", "detail-card detail-list");
 
-  const addRow = (labelText: string, valueNode: HTMLElement) => {
+  const addRow = (labelText: string, valueNode: HTMLElement, tooltipText?: string) => {
     const row = el("div", "detail-row");
-    row.appendChild(el("dt", "detail-term", labelText));
+    const dt = el("dt", "detail-term");
+    if (tooltipText) {
+      const tipWrap = el("span", "term-label", labelText);
+      attachProfileTooltip(tipWrap, tooltipText, "left");
+      dt.appendChild(tipWrap);
+    } else {
+      dt.textContent = labelText;
+    }
     const dd = el("dd", "detail-value");
     dd.appendChild(valueNode);
+    row.appendChild(dt);
     row.appendChild(dd);
     dl.appendChild(row);
   };
@@ -1291,7 +1324,7 @@ function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): vo
   const numWrap = el("span", "meta-cin");
   numWrap.appendChild(el("span", "tabular", company.company_number));
   numWrap.appendChild(createCopyButton(company.company_number, "Copy"));
-  addRow("CIN", numWrap);
+  addRow("CIN", numWrap, CIN_TOOLTIP);
 
   addRow("Industry", el("span", undefined, company.industry));
   addRow("State", el("span", undefined, company.state));
@@ -1312,7 +1345,7 @@ function renderCompanyDetail(data: CompanyDetailResponse, backQuery: string): vo
       ),
     );
   }
-  addRow("Paid-up capital", capitalWrap);
+  addRow("Paid-up capital", capitalWrap, PUC_TOOLTIP);
 
   appRoot.appendChild(dl);
 
