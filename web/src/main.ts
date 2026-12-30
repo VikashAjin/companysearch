@@ -640,8 +640,12 @@ function renderSearchShell(): void {
     updateUrlAndSearch(false);
   });
 
+  const searchBtn = el("button", "search-btn", "Search");
+  searchBtn.type = "submit";
+
   inputRow.appendChild(searchInput);
   inputRow.appendChild(clearBtn);
+  inputRow.appendChild(searchBtn);
   inputWrap.appendChild(inputRow);
 
   suggestList = document.createElement("ul");
@@ -840,6 +844,27 @@ function renderEmptyHome(): void {
   if (form) form.classList.add("is-landing");
 
   const landing = el("div", "landing-shell");
+
+  const infoBox = el("div", "search-info-box");
+  const typesWrap = el("div", "search-types");
+  typesWrap.appendChild(el("span", "search-types-label", "Search by"));
+  typesWrap.appendChild(el("span", "search-type-tag", "Company name"));
+  typesWrap.appendChild(el("span", "search-type-tag", "CIN"));
+  infoBox.appendChild(typesWrap);
+
+  const exampleBtn = el("button", "example-search-btn", "Try example: Chandika Textile");
+  exampleBtn.type = "button";
+  exampleBtn.addEventListener("click", () => {
+    const query = "chandika textile";
+    currentState.q = query;
+    currentState.page = 1;
+    stopPlaceholderTyping();
+    if (searchInput) searchInput.value = query;
+    if (clearBtn) clearBtn.hidden = false;
+    updateUrlAndSearch(false);
+  });
+  infoBox.appendChild(exampleBtn);
+  landing.appendChild(infoBox);
 
   // Push secondary features below the fold so the top stays calm and uncluttered
   const spacer = el("div", "landing-spacer");
