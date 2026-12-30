@@ -1,0 +1,46 @@
+Create Skill
+ npx skills add yetone/kill-ai-slop
+Step 1 of the build plan is in place. The app runs locally and shows the title Company search.
+
+What is ready
+
+Vite and TypeScript project (filesure-search). Dev server: http://localhost:5173/
+Project rules in .cursor/rules/project.mdc
+Source data at data/companies.csv (600 companies, plus the header row)
+Git is initialised on master, with no commits yet
+How to check it
+
+Open http://localhost:5173/. You should see the heading and nothing else. That is the blank page this step calls for.
+
+Blocked for the next step
+
+Step 2 is a public GitHub repo and GitHub Pages. gh is not installed on this machine, so I cannot create the repo or the live link from here.
+
+I have not committed. Say if you want a first commit, and whether to install GitHub CLI and publish the repo, or to go on to the data build script while hosting waits.
+
+Commit
+The branch cursor/company-search-setup is checked out and the company-search setup is staged, but the commit did not go through.
+
+Git has no user.name or user.email on this machine, and I did not change your git config. The staged files are still ready:
+
+.cursor/rules/project.mdc
+.gitignore
+data/companies.csv
+index.html
+package.json and package-lock.json
+src/main.ts and src/styles.css
+tsconfig.json
+vite.config.ts
+Left untracked, because they are from the earlier skill install: .agents/ and skills-lock.json. Nothing was pushed.
+
+Set your git name and email, then tell me to commit again. I will use the message “Set up the Vite company search app and source data.”
+
+Commit & Push
+The commit did not go through, so nothing was pushed.
+
+Git still has no user.name or user.email, and the commit stops with “Author identity unknown.” I did not change your git config. The staged setup files are unchanged and still staged. .agents/ and skills-lock.json were not added.
+
+Set your name and email, then ask me to commit and push again. For example:
+
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
